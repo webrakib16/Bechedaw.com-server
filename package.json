@@ -1,0 +1,51 @@
+{
+  "name": "bechedaw.com-server",
+  "version": "1.0.0",
+  "description": "Bechedaw Marketplace Backend API",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "lint": "eslint src --ext .ts",
+    "db:seed": "tsx src/scripts/seed.ts"
+  },
+  "keywords": ["marketplace", "express", "mongodb", "better-auth"],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.3.0",
+    "mongodb": "^7.10.1",
+    "cors": "^2.8.5",
+    "helmet": "^8.0.0",
+    "morgan": "^1.10.0",
+    "dotenv": "^16.4.5",
+    "zod": "^4.0.0",
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.2",
+    "better-auth": "^1.0.0",
+    "@better-auth/mongo-adapter": "^1.7.31",
+    "stripe": "^17.0.0",
+    "@google/generative-ai": "^0.21.0",
+    "cookie-parser": "^1.4.6",
+    "express-rate-limit": "^7.4.1",
+    "compression": "^1.7.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "@types/express": "^5.0.0",
+    "@types/cors": "^2.8.17",
+    "@types/morgan": "^1.9.9",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/cookie-parser": "^1.4.7",
+    "@types/compression": "^1.7.5",
+    "typescript": "^5.6.0",
+    "tsx": "^4.19.0",
+    "eslint": "^9.11.0",
+    "@typescript-eslint/eslint-plugin": "^8.7.0",
+    "@typescript-eslint/parser": "^8.7.0",
+    "nodemon": "^3.1.7"
+  }
+}

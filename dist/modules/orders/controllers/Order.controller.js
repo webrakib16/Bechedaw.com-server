@@ -1,0 +1,324 @@
+import { ObjectId } from "mongodb";
+import { orderCreateSchema, idParamSchema } from "../validation/order.validation";
+import { getCollection, toObjectId } from "../../../config/Database";
+import { getParam, getQueryString } from "../../../utils/params";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+function isOrderPaid(status) {
+    return status === "paid" || status === "completed";
+}
+async function populateOrders(orders) {
+    const listingsCollection = getCollection("listings");
+    const usersCollection = getCollection("users");
+    const listingIds = [...new Set(orders.map((order) => order.listingId.toString()))].map((id) => new ObjectId(id));
+    const userIds = [
+        ...new Set(orders.flatMap((order) => [order.buyerId.toString(), order.sellerId.toString()])),
+    ].map((id) => new ObjectId(id));
+    const [listingDocs, userDocs] = await Promise.all([
+        listingIds.length > 0
+            ? listingsCollection
+                .find({ _id: { $in: listingIds } }, { projection: { title: 1, images: 1, price: 1, description: 1, status: 1 } })
+                .toArray()
+            : Promise.resolve([]),
+        userIds.length > 0
+            ? usersCollection
+                .find({ _id: { $in: userIds } }, { projection: { name: 1, avatar: 1, profileImage: 1, email: 1, phone: 1 } })
+                .toArray()
+            : Promise.resolve([]),
+    ]);
+    const listingMap = new Map(listingDocs.map((doc) => [doc._id.toString(), doc]));
+    const userMap = new Map(userDocs.map((doc) => [doc._id.toString(), doc]));
+    return orders.map((order) => ({
+        ...order,
+        listingId: listingMap.get(order.listingId.toString()) ?? order.listingId,
+        buyerId: userMap.get(order.buyerId.toString()) ?? order.buyerId,
+        sellerId: userMap.get(order.sellerId.toString()) ?? order.sellerId,
+    }));
+}
+export async function createOrder(req, res) {
+    try {
+        const result = orderCreateSchema.safeParse(req.body);
+        if (!result.success) {
+            errorResponse(res, "Validation failed", 400, result.error.flatten().fieldErrors);
+            return;
+        }
+        const buyerId = toObjectId(req.user?.id);
+        if (!buyerId) {
+            errorResponse(res, "Unauthorized", 401);
+            return;
+        }
+        const { listingId, shippingAddress, notes } = result.data;
+        const listingOid = toObjectId(listingId);
+        if (!listingOid) {
+            errorResponse(res, "Invalid listing ID format", 400);
+            return;
+        }
+        const listingsCollection = getCollection("listings");
+        const ordersCollection = getCollection("orders");
+        const listing = await listingsCollection.findOne({ _id: listingOid });
+        if (!listing) {
+            notFoundResponse(res, "Listing not found");
+            return;
+        }
+        if (listing.status !== "approved" && listing.status !== "active") {
+            errorResponse(res, "Listing is not available for purchase", 400);
+            return;
+        }
+        if (listing.sellerId.toString() === buyerId.toString()) {
+            errorResponse(res, "Cannot purchase your own listing", 400);
+            return;
+        }
+        // Prevent duplicate pending orders by same buyer for same listing
+        const existingPending = await ordersCollection.findOne({
+            listingId: listingOid,
+            buyerId,
+            status: "pending",
+            paymentStatus: { $in: ["unpaid", "pending"] },
+        });
+        if (existingPending) {
+            const populatedExisting = await populateOrders([existingPending]);
+            successResponse(res, populatedExisting[0], "Existing pending order found");
+            return;
+        }
+        // Never trust frontend price — always use database listing price
+        const now = new Date();
+        const insertResult = await ordersCollection.insertOne({
+            listingId: listingOid,
+            buyerId,
+            sellerId: listing.sellerId,
+            amount: listing.price,
+            currency: "bdt",
+            status: "pending",
+            paymentStatus: "unpaid",
+            shippingAddress,
+            notes,
+            createdAt: now,
+            updatedAt: now,
+        });
+        const created = await ordersCollection.findOne({ _id: insertResult.insertedId });
+        if (!created) {
+            errorResponse(res, "Internal server error", 500);
+            return;
+        }
+        const populated = await populateOrders([created]);
+        successResponse(res, populated[0], "Order created successfully", 201);
+    }
+    catch (error) {
+        console.error("Create order error:", error);
+        errorResponse(res, "Internal server error", 500);
+    }
+}
+export async function getOrders(req, res) {
+    try {
+        const page = Math.max(1, Number(getQueryString(req.query.page) ?? 1));
+        const limit = Math.min(100, Math.max(1, Number(getQueryString(req.query.limit) ?? 20)));
+        const sortOrder = getQueryString(req.query.order) === "asc" ? 1 : -1;
+        const type = getQueryString(req.query.type) ?? "buyer";
+        const status = getQueryString(req.query.status);
+        const paymentStatus = getQueryString(req.query.paymentStatus);
+        const skip = (page - 1) * limit;
+        const userOid = toObjectId(req.user?.id);
+        if (!userOid) {
+            errorResponse(res, "Unauthorized", 401);
+            return;
+        }
+        const filter = {};
+        if (type === "all" && req.user?.role === "admin") {
+            // Admin viewing all orders
+        }
+        else if (type === "seller") {
+            filter.sellerId = userOid;
+        }
+        else {
+            filter.buyerId = userOid;
+        }
+        if (status) {
+            filter.status = status;
+        }
+        if (paymentStatus) {
+            filter.paymentStatus = paymentStatus;
+        }
+        const ordersCollection = getCollection("orders");
+        const [docs, total] = await Promise.all([
+            ordersCollection
+                .find(filter)
+                .sort({ createdAt: sortOrder })
+                .skip(skip)
+                .limit(limit)
+                .toArray(),
+            ordersCollection.countDocuments(filter),
+        ]);
+        const populated = await populateOrders(docs);
+        successResponse(res, {
+            items: populated,
+            pagination: {
+                page,
+                limit,
+                total,
+                totalPages: Math.ceil(total / limit),
+            },
+        }, "Orders fetched successfully");
+    }
+    catch (error) {
+        console.error("Get orders error:", error);
+        errorResponse(res, "Internal server error", 500);
+    }
+}
+export async function getOrder(req, res) {
+    try {
+        const id = getParam(req.params.id);
+        const result = idParamSchema.safeParse({ id });
+        if (!result.success) {
+            errorResponse(res, "Invalid order ID format", 400, result.error.flatten());
+            return;
+        }
+        const oid = toObjectId(id);
+        if (!oid) {
+            errorResponse(res, "Invalid order ID format", 400);
+            return;
+        }
+        const ordersCollection = getCollection("orders");
+        const order = await ordersCollection.findOne({ _id: oid });
+        if (!order) {
+            notFoundResponse(res, "Order not found");
+            return;
+        }
+        const userId = req.user?.id;
+        const isBuyer = order.buyerId.toString() === userId;
+        const isSeller = order.sellerId.toString() === userId;
+        const isAdmin = req.user?.role === "admin";
+        if (!isBuyer && !isSeller && !isAdmin) {
+            errorResponse(res, "Not authorized to view this order", 403);
+            return;
+        }
+        const populated = await populateOrders([order]);
+        successResponse(res, populated[0], "Order fetched successfully");
+    }
+    catch (error) {
+        console.error("Get order error:", error);
+        errorResponse(res, "Internal server error", 500);
+    }
+}
+export async function shipOrder(req, res) {
+    try {
+        const id = getParam(req.params.id);
+        const result = idParamSchema.safeParse({ id });
+        if (!result.success) {
+            errorResponse(res, "Invalid order ID format", 400, result.error.flatten());
+            return;
+        }
+        const oid = toObjectId(id);
+        if (!oid) {
+            errorResponse(res, "Invalid order ID format", 400);
+            return;
+        }
+        const ordersCollection = getCollection("orders");
+        const order = await ordersCollection.findOne({ _id: oid });
+        if (!order) {
+            notFoundResponse(res, "Order not found");
+            return;
+        }
+        const isSeller = order.sellerId.toString() === req.user?.id;
+        const isAdmin = req.user?.role === "admin";
+        if (!isSeller && !isAdmin) {
+            errorResponse(res, "Only the seller or admin can ship this order", 403);
+            return;
+        }
+        if (!isOrderPaid(order.paymentStatus)) {
+            errorResponse(res, "Order must be paid before shipping", 400);
+            return;
+        }
+        if (order.status === "cancelled" || order.status === "refunded") {
+            errorResponse(res, "Cannot ship a cancelled or refunded order", 400);
+            return;
+        }
+        const updated = await ordersCollection.findOneAndUpdate({ _id: oid }, { $set: { status: "shipped", updatedAt: new Date() } }, { returnDocument: "after" });
+        successResponse(res, updated, "Order marked as shipped");
+    }
+    catch (error) {
+        console.error("Ship order error:", error);
+        errorResponse(res, "Internal server error", 500);
+    }
+}
+export async function deliverOrder(req, res) {
+    try {
+        const id = getParam(req.params.id);
+        const result = idParamSchema.safeParse({ id });
+        if (!result.success) {
+            errorResponse(res, "Invalid order ID format", 400, result.error.flatten());
+            return;
+        }
+        const oid = toObjectId(id);
+        if (!oid) {
+            errorResponse(res, "Invalid order ID format", 400);
+            return;
+        }
+        const ordersCollection = getCollection("orders");
+        const order = await ordersCollection.findOne({ _id: oid });
+        if (!order) {
+            notFoundResponse(res, "Order not found");
+            return;
+        }
+        // Sellers can also act as buyers on items they purchased
+        const isBuyer = order.buyerId.toString() === req.user?.id;
+        const isSeller = order.sellerId.toString() === req.user?.id;
+        const isAdmin = req.user?.role === "admin";
+        if (!isBuyer && !isSeller && !isAdmin) {
+            errorResponse(res, "Not authorized to update this order", 403);
+            return;
+        }
+        if (order.status !== "shipped") {
+            errorResponse(res, "Order must be shipped before marking as delivered", 400);
+            return;
+        }
+        const updated = await ordersCollection.findOneAndUpdate({ _id: oid }, { $set: { status: "delivered", updatedAt: new Date() } }, { returnDocument: "after" });
+        successResponse(res, updated, "Order marked as delivered");
+    }
+    catch (error) {
+        console.error("Deliver order error:", error);
+        errorResponse(res, "Internal server error", 500);
+    }
+}
+export async function cancelOrder(req, res) {
+    try {
+        const id = getParam(req.params.id);
+        const oid = toObjectId(id);
+        if (!oid) {
+            errorResponse(res, "Invalid order ID format", 400);
+            return;
+        }
+        const ordersCollection = getCollection("orders");
+        const order = await ordersCollection.findOne({ _id: oid });
+        if (!order) {
+            notFoundResponse(res, "Order not found");
+            return;
+        }
+        const isBuyer = order.buyerId.toString() === req.user?.id;
+        const isAdmin = req.user?.role === "admin";
+        if (!isBuyer && !isAdmin) {
+            errorResponse(res, "Not authorized to cancel this order", 403);
+            return;
+        }
+        if (order.status === "shipped" || order.status === "delivered") {
+            errorResponse(res, "Cannot cancel a shipped or delivered order", 400);
+            return;
+        }
+        const updated = await ordersCollection.findOneAndUpdate({ _id: oid }, {
+            $set: {
+                status: isOrderPaid(order.paymentStatus) ? "refunded" : "cancelled",
+                ...(isOrderPaid(order.paymentStatus) ? { paymentStatus: "refunded" } : {}),
+                updatedAt: new Date(),
+            },
+        }, { returnDocument: "after" });
+        // Re-open listing if it was marked sold
+        if (isOrderPaid(order.paymentStatus)) {
+            const listingsCollection = getCollection("listings");
+            await listingsCollection.updateOne({ _id: order.listingId, status: "sold" }, { $set: { status: "approved", updatedAt: new Date() } });
+        }
+        successResponse(res, updated, "Order cancelled successfully");
+    }
+    catch (error) {
+        console.error("Cancel order error:", error);
+        errorResponse(res, "Internal server error", 500);
+    }
+}
+//# sourceMappingURL=Order.controller.js.map
