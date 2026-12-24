@@ -265,6 +265,7 @@ declare function buildAuth(db: Db): import("better-auth").Auth<{
         };
     };
     user: {
+        modelName: "users";
         additionalFields: {
             role: {
                 type: "string";
@@ -323,12 +324,19 @@ declare function buildAuth(db: Db): import("better-auth").Auth<{
         };
     };
     session: {
+        modelName: "sessions";
         expiresIn: number;
         updateAge: number;
         cookieCache: {
             enabled: true;
             maxAge: number;
         };
+    };
+    account: {
+        modelName: "accounts";
+    };
+    verification: {
+        modelName: "verifications";
     };
     trustedOrigins: string[];
     advanced: {

@@ -19,6 +19,10 @@ function getStripeClient(): Stripe | null {
   return new Stripe(env.STRIPE_SECRET_KEY);
 }
 
+function getBackendBaseUrl(): string {
+  return env.BETTER_AUTH_URL.replace(/\/api(?:\/auth)?\/?$/, "").replace(/\/$/, "");
+}
+
 function generateTransactionId(): string {
   return `TXN-${Date.now()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
 }
@@ -27,70 +31,98 @@ function isOrderPaid(status: IOrder["paymentStatus"]): boolean {
   return status === "paid" || status === "completed";
 }
 
+function isOrderCancelledOrRefunded(order: Pick<IOrder, "status">): boolean {
+  return order.status === "cancelled" || order.status === "refunded";
+}
+
 /**
- * Idempotently finalize a paid Stripe session:
- * updates/creates payment record, marks order paid + confirmed, marks listing sold.
+ * Serialize checkout-session creation per order so concurrent requests cannot
+ * create two open Stripe sessions (and thus two charges) for the same order.
+ */
+const checkoutLocks = new Map<string, Promise<unknown>>();
+async function withOrderLock<T>(orderId: string, task: () => Promise<T>): Promise<T> {
+  const previous = checkoutLocks.get(orderId) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(task);
+  checkoutLocks.set(orderId, current);
+  try {
+    return await current;
+  } finally {
+    if (checkoutLocks.get(orderId) === current) {
+      checkoutLocks.delete(orderId);
+    }
+  }
+}
+
+/**
+ * Verify that the Stripe session amount/currency matches the server-side order.
+ * Never trusts client-supplied amounts.
+ */
+function validateSessionAgainstOrder(
+  order: IOrder,
+  session: Stripe.Checkout.Session
+): string | null {
+  const expectedAmount = Math.round(order.amount * 100);
+  if (typeof session.amount_total === "number" && session.amount_total !== expectedAmount) {
+    return "Payment amount does not match the order total";
+  }
+  const expectedCurrency = (order.currency || "bdt").toLowerCase();
+  if (session.currency && session.currency.toLowerCase() !== expectedCurrency) {
+    return "Payment currency does not match the order";
+  }
+  return null;
+}
+
+type FinalizeResult =
+  | { ok: true; alreadyPaid: boolean }
+  | { ok: false; status: number; message: string };
+
+/**
+ * Idempotently finalize a verified paid Stripe session:
+ * atomically transitions the order to paid + confirmed, upserts the single
+ * payment record (unique transactionId), and marks the listing sold.
  */
 async function finalizePaidOrder(
   orderId: string,
   stripeSessionId: string,
   paymentIntentId: string | undefined,
   gatewayResponse: Record<string, unknown>
-): Promise<void> {
+): Promise<FinalizeResult> {
   const orderOid = toObjectId(orderId);
-  if (!orderOid) return;
+  if (!orderOid) {
+    return { ok: false, status: 400, message: "Invalid order ID" };
+  }
 
   const ordersCollection = getCollection<IOrder>("orders");
   const paymentsCollection = getCollection<IPayment>("payments");
   const listingsCollection = getCollection<IListing>("listings");
 
   const order = await ordersCollection.findOne({ _id: orderOid });
-  if (!order) return;
+  if (!order) {
+    return { ok: false, status: 404, message: "Order not found" };
+  }
 
-  // Idempotency guard: prevent duplicate payment processing
+  // Idempotency guard: a paid order is never processed twice.
   if (isOrderPaid(order.paymentStatus)) {
-    return;
+    return { ok: true, alreadyPaid: true };
+  }
+
+  if (isOrderCancelledOrRefunded(order)) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Cannot process payment for a cancelled or refunded order",
+    };
   }
 
   const now = new Date();
-  const existingPayment = await paymentsCollection.findOne({ orderId: orderOid });
 
-  if (existingPayment) {
-    if (existingPayment.status === "paid" || existingPayment.status === "completed") {
-      return;
-    }
-    await paymentsCollection.updateOne(
-      { _id: existingPayment._id },
-      {
-        $set: {
-          status: "paid",
-          paymentIntentId,
-          stripeSessionId,
-          gatewayResponse,
-          updatedAt: now,
-        },
-      }
-    );
-  } else {
-    await paymentsCollection.insertOne({
-      orderId: orderOid,
-      buyerId: order.buyerId,
-      sellerId: order.sellerId,
-      transactionId: generateTransactionId(),
-      paymentIntentId,
-      stripeSessionId,
-      amount: order.amount,
-      currency: order.currency || "bdt",
-      method: "stripe",
-      status: "paid",
-      gatewayResponse,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-
-  await ordersCollection.updateOne(
-    { _id: orderOid },
+  // Atomic claim: only one callback/webhook can move the order to paid.
+  const claimed = await ordersCollection.findOneAndUpdate(
+    {
+      _id: orderOid,
+      paymentStatus: { $nin: ["paid", "completed"] },
+      status: { $nin: ["cancelled", "refunded"] },
+    },
     {
       $set: {
         paymentStatus: "paid",
@@ -99,17 +131,88 @@ async function finalizePaidOrder(
         ...(paymentIntentId ? { stripePaymentIntentId: paymentIntentId } : {}),
         updatedAt: now,
       },
+    },
+    { returnDocument: "before" }
+  );
+
+  if (!claimed) {
+    const latest = await ordersCollection.findOne({ _id: orderOid });
+    if (latest && isOrderPaid(latest.paymentStatus)) {
+      return { ok: true, alreadyPaid: true };
     }
+    return {
+      ok: false,
+      status: 400,
+      message: "Order cannot be paid in its current state",
+    };
+  }
+
+  // One payment document per order (unique orderId index). The transaction ID
+  // is generated once on insert and kept across retries of the same payment.
+  await paymentsCollection.updateOne(
+    { orderId: orderOid },
+    {
+      $set: {
+        status: "paid",
+        paymentIntentId,
+        stripeSessionId,
+        gatewayResponse,
+        amount: order.amount,
+        currency: (order.currency || "bdt").toLowerCase(),
+        buyerId: order.buyerId,
+        sellerId: order.sellerId,
+        method: "stripe",
+        updatedAt: now,
+      },
+      $setOnInsert: {
+        orderId: orderOid,
+        transactionId: generateTransactionId(),
+        createdAt: now,
+      },
+    },
+    { upsert: true }
   );
 
   await listingsCollection.updateOne(
     { _id: order.listingId },
     { $set: { status: "sold", updatedAt: now } }
   );
+
+  return { ok: true, alreadyPaid: false };
 }
 
 /**
- * Create a Stripe Checkout Session using ONLY server-side DB order amount.
+ * Mark an order/payment as failed only if it has not already been paid or refunded.
+ */
+async function markPaymentFailed(orderId: string, stripeSessionId?: string): Promise<void> {
+  const orderOid = toObjectId(orderId);
+  if (!orderOid) return;
+
+  const now = new Date();
+  const ordersCollection = getCollection<IOrder>("orders");
+  const paymentsCollection = getCollection<IPayment>("payments");
+
+  await ordersCollection.updateOne(
+    { _id: orderOid, paymentStatus: { $nin: ["paid", "completed", "refunded"] } },
+    { $set: { paymentStatus: "failed", updatedAt: now } }
+  );
+
+  await paymentsCollection.updateOne(
+    { orderId: orderOid, status: { $nin: ["paid", "completed", "refunded"] } },
+    {
+      $set: {
+        status: "failed",
+        ...(stripeSessionId ? { stripeSessionId } : {}),
+        updatedAt: now,
+      },
+    }
+  );
+}
+
+/**
+ * Create (or reuse) a Stripe Checkout Session using ONLY the server-side DB
+ * order amount. A single open session is kept per order so the buyer cannot
+ * start two payable sessions for the same order.
  */
 export async function createCheckoutSession(req: Request, res: Response): Promise<void> {
   try {
@@ -133,84 +236,189 @@ export async function createCheckoutSession(req: Request, res: Response): Promis
     }
 
     const ordersCollection = getCollection<IOrder>("orders");
-    const order = await ordersCollection.findOne({ _id: orderOid });
-    if (!order) {
+    const initialOrder = await ordersCollection.findOne({ _id: orderOid });
+    if (!initialOrder) {
       notFoundResponse(res, "Order not found");
       return;
     }
 
-    if (order.buyerId.toString() !== buyerId && req.user?.role !== "admin") {
+    if (initialOrder.buyerId.toString() !== buyerId && req.user?.role !== "admin") {
       errorResponse(res, "Not authorized to pay for this order", 403);
       return;
     }
 
-    if (order.status === "cancelled" || order.status === "refunded") {
-      errorResponse(res, "Cannot initiate payment for a cancelled or refunded order", 400);
-      return;
-    }
+    const orderIdStr = initialOrder._id!.toString();
 
-    if (isOrderPaid(order.paymentStatus)) {
-      errorResponse(res, "This order has already been paid", 409);
-      return;
-    }
+    await withOrderLock(orderIdStr, async () => {
+      // Re-read inside the lock so we act on the latest order state.
+      const order = await ordersCollection.findOne({ _id: orderOid });
+      if (!order) {
+        notFoundResponse(res, "Order not found");
+        return;
+      }
 
-    const listingsCollection = getCollection<IListing>("listings");
-    const listing = await listingsCollection.findOne({ _id: order.listingId });
+      if (isOrderCancelledOrRefunded(order)) {
+        errorResponse(res, "Cannot initiate payment for a cancelled or refunded order", 400);
+        return;
+      }
 
-    const currency = (order.currency || "bdt").toLowerCase();
-    const unitAmount = Math.round(order.amount * 100);
-    const successUrl =
-      result.data.successUrl ??
-      `${env.FRONTEND_URL}/dashboard/user/orders/${order._id.toString()}?session_id={CHECKOUT_SESSION_ID}&payment=success`;
-    const cancelUrl =
-      result.data.cancelUrl ??
-      `${env.FRONTEND_URL}/dashboard/user/orders/${order._id.toString()}?payment=cancelled`;
+      if (order.status === "shipped" || order.status === "delivered") {
+        errorResponse(res, "Cannot initiate payment for an order that is already processed", 400);
+        return;
+      }
 
-    const session = await stripe.checkout.sessions.create({
-      mode: "payment",
-      payment_method_types: ["card"],
-      line_items: [
+      if (isOrderPaid(order.paymentStatus)) {
+        errorResponse(res, "This order has already been paid", 409);
+        return;
+      }
+
+      const listingsCollection = getCollection<IListing>("listings");
+      const listing = await listingsCollection.findOne({ _id: order.listingId });
+      if (!listing) {
+        errorResponse(res, "The listing for this order no longer exists", 400);
+        return;
+      }
+      if (listing.status !== "approved" && listing.status !== "active") {
+        errorResponse(res, "This listing is no longer available for purchase", 400);
+        return;
+      }
+
+      const now = new Date();
+
+      // Reuse an existing open Stripe session for this order when present.
+      if (order.stripeSessionId) {
+        try {
+          const existingSession = await stripe.checkout.sessions.retrieve(order.stripeSessionId);
+          if (existingSession.status === "open" && existingSession.url) {
+            if (order.paymentStatus !== "pending") {
+              await ordersCollection.updateOne(
+                { _id: orderOid },
+                { $set: { paymentStatus: "pending", updatedAt: now } }
+              );
+            }
+            successResponse(
+              res,
+              { sessionId: existingSession.id, url: existingSession.url },
+              "Checkout session ready",
+              200
+            );
+            return;
+          }
+        } catch (sessionError) {
+          console.warn("Could not retrieve previous Stripe session:", sessionError);
+        }
+      }
+
+      const currency = (order.currency || "bdt").toLowerCase();
+      const unitAmount = Math.round(order.amount * 100);
+      const frontendBase = env.FRONTEND_URL.replace(/\/$/, "");
+      const backendBase = getBackendBaseUrl();
+
+      const role = req.user?.role;
+      const returnPath =
+        role === "seller"
+          ? `/dashboard/seller/purchases/${orderIdStr}`
+          : role === "admin"
+            ? "/dashboard/admin/orders"
+            : `/dashboard/user/orders/${orderIdStr}`;
+      const cancelPath =
+        role === "seller"
+          ? "/dashboard/seller/purchases"
+          : role === "admin"
+            ? "/dashboard/admin/orders"
+            : `/dashboard/user/orders/${orderIdStr}`;
+
+      // Stripe redirects to the backend callback route; the backend verifies
+      // the session server-side before redirecting to the frontend.
+      const successUrl = `${backendBase}/api/payments/stripe/callback?session_id={CHECKOUT_SESSION_ID}`;
+      const cancelUrl = `${frontendBase}${cancelPath}?payment=cancelled`;
+
+      const session = await stripe.checkout.sessions.create({
+        mode: "payment",
+        payment_method_types: ["card"],
+        line_items: [
+          {
+            price_data: {
+              currency,
+              unit_amount: unitAmount,
+              product_data: {
+                name: listing.title ?? `Order #${orderIdStr}`,
+                ...(listing.images?.[0] ? { images: [listing.images[0]] } : {}),
+              },
+            },
+            quantity: 1,
+          },
+        ],
+        metadata: {
+          orderId: orderIdStr,
+          buyerId: order.buyerId.toString(),
+          sellerId: order.sellerId.toString(),
+          returnPath,
+        },
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+      });
+
+      await ordersCollection.updateOne(
+        { _id: orderOid },
         {
-          price_data: {
-            currency,
-            unit_amount: unitAmount,
-            product_data: {
-              name: listing?.title ?? `Order #${order._id.toString()}`,
-              ...(listing?.images?.[0] ? { images: [listing.images[0]] } : {}),
+          $set: {
+            stripeSessionId: session.id,
+            paymentStatus: "pending",
+            updatedAt: now,
+          },
+        }
+      );
+
+      // Track the pending payment attempt with a unique transaction ID.
+      try {
+        await getCollection<IPayment>("payments").updateOne(
+          { orderId: orderOid, status: { $nin: ["paid", "completed"] } },
+          {
+            $set: {
+              status: "pending",
+              stripeSessionId: session.id,
+              amount: order.amount,
+              currency,
+              buyerId: order.buyerId,
+              sellerId: order.sellerId,
+              method: "stripe",
+              updatedAt: now,
+            },
+            $unset: { paymentIntentId: "" },
+            $setOnInsert: {
+              orderId: orderOid,
+              transactionId: generateTransactionId(),
+              createdAt: now,
             },
           },
-          quantity: 1,
-        },
-      ],
-      metadata: {
-        orderId: order._id.toString(),
-        buyerId: order.buyerId.toString(),
-        sellerId: order.sellerId.toString(),
-      },
-      success_url: successUrl,
-      cancel_url: cancelUrl,
-    });
-
-    await ordersCollection.updateOne(
-      { _id: orderOid },
-      {
-        $set: {
-          stripeSessionId: session.id,
-          paymentStatus: "pending",
-          updatedAt: new Date(),
-        },
+          { upsert: true }
+        );
+      } catch (paymentError) {
+        if (
+          paymentError instanceof Error &&
+          "code" in paymentError &&
+          (paymentError as { code?: number }).code === 11000
+        ) {
+          await stripe.checkout.sessions.expire(session.id).catch(() => undefined);
+          errorResponse(res, "This order has already been paid", 409);
+          return;
+        }
+        throw paymentError;
       }
-    );
 
-    successResponse(
-      res,
-      { sessionId: session.id, url: session.url },
-      "Checkout session created",
-      201
-    );
+      successResponse(
+        res,
+        { sessionId: session.id, url: session.url },
+        "Checkout session created",
+        201
+      );
+    });
   } catch (error) {
     console.error("Create checkout session error:", error);
-    errorResponse(res, "Failed to create payment session", 500);
+    if (!res.headersSent) {
+      errorResponse(res, "Failed to create payment session", 500);
+    }
   }
 }
 
@@ -238,8 +446,40 @@ export async function verifyCheckoutSession(req: Request, res: Response): Promis
       return;
     }
 
+    const ordersCollection = getCollection<IOrder>("orders");
+    const orderOid = toObjectId(orderId);
+    if (!orderOid) {
+      errorResponse(res, "Invalid session metadata", 400);
+      return;
+    }
+    const order = await ordersCollection.findOne({ _id: orderOid });
+    if (!order) {
+      notFoundResponse(res, "Order not found");
+      return;
+    }
+    if (order.buyerId.toString() !== req.user?.id && req.user?.role !== "admin") {
+      errorResponse(res, "Not authorized to verify this payment", 403);
+      return;
+    }
+
+    if (session.status === "expired") {
+      await markPaymentFailed(orderId, session.id);
+    }
+
     if (session.payment_status !== "paid") {
       errorResponse(res, `Payment not completed (status: ${session.payment_status})`, 400);
+      return;
+    }
+
+    if (session.status !== "complete") {
+      errorResponse(res, `Checkout session is not complete (status: ${session.status})`, 400);
+      return;
+    }
+
+    const mismatch = validateSessionAgainstOrder(order, session);
+    if (mismatch) {
+      console.error("Stripe session verification mismatch:", mismatch, orderId);
+      errorResponse(res, mismatch, 400);
       return;
     }
 
@@ -248,21 +488,117 @@ export async function verifyCheckoutSession(req: Request, res: Response): Promis
         ? session.payment_intent
         : session.payment_intent?.id;
 
-    await finalizePaidOrder(orderId, session.id, paymentIntentId, {
+    const finalized = await finalizePaidOrder(orderId, session.id, paymentIntentId, {
+      verifiedVia: "verify-session",
       id: session.id,
       payment_status: session.payment_status,
       amount_total: session.amount_total,
       currency: session.currency,
     });
 
-    const ordersCollection = getCollection<IOrder>("orders");
-    const orderOid = toObjectId(orderId);
-    const updatedOrder = orderOid ? await ordersCollection.findOne({ _id: orderOid }) : null;
+    if (!finalized.ok) {
+      errorResponse(res, finalized.message, finalized.status);
+      return;
+    }
+
+    const updatedOrder = await ordersCollection.findOne({ _id: orderOid });
 
     successResponse(res, { verified: true, order: updatedOrder }, "Payment verified successfully");
   } catch (error) {
     console.error("Verify checkout session error:", error);
     errorResponse(res, "Payment verification failed", 500);
+  }
+}
+
+/**
+ * Backend callback route that Stripe redirects to after checkout.
+ * Verifies the session server-side, finalizes the order, then redirects to
+ * the role-appropriate frontend page with the verification result.
+ */
+export async function stripeCheckoutCallback(req: Request, res: Response): Promise<void> {
+  const frontendBase = env.FRONTEND_URL.replace(/\/$/, "");
+  let redirectPath = "/dashboard/user/orders";
+  const buildRedirect = (params: string) =>
+    `${frontendBase}${redirectPath}?${params}`;
+
+  try {
+    const stripe = getStripeClient();
+    const sessionId = getQueryString(req.query.session_id);
+    if (!stripe || !sessionId) {
+      res.redirect(buildRedirect("payment=failed"));
+      return;
+    }
+
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    const metadataPath = session.metadata?.returnPath;
+    if (
+      metadataPath &&
+      metadataPath.startsWith("/") &&
+      !metadataPath.startsWith("//") &&
+      metadataPath.startsWith("/dashboard/")
+    ) {
+      redirectPath = metadataPath;
+    }
+
+    const orderId = session.metadata?.orderId;
+    const orderOid = toObjectId(orderId);
+    if (!orderId || !orderOid) {
+      res.redirect(buildRedirect("payment=failed"));
+      return;
+    }
+
+    const ordersCollection = getCollection<IOrder>("orders");
+    const order = await ordersCollection.findOne({ _id: orderOid });
+    if (!order) {
+      res.redirect(buildRedirect("payment=failed"));
+      return;
+    }
+
+    if (session.status === "expired") {
+      await markPaymentFailed(orderId, session.id);
+      res.redirect(buildRedirect("payment=failed"));
+      return;
+    }
+
+    if (session.status !== "complete" || session.payment_status !== "paid") {
+      res.redirect(buildRedirect("payment=failed"));
+      return;
+    }
+
+    const mismatch = validateSessionAgainstOrder(order, session);
+    if (mismatch) {
+      console.error("Stripe callback verification mismatch:", mismatch, orderId);
+      res.redirect(buildRedirect("payment=failed"));
+      return;
+    }
+
+    const paymentIntentId =
+      typeof session.payment_intent === "string"
+        ? session.payment_intent
+        : session.payment_intent?.id;
+
+    const finalized = await finalizePaidOrder(orderId, session.id, paymentIntentId, {
+      verifiedVia: "stripe-callback",
+      id: session.id,
+      payment_status: session.payment_status,
+      amount_total: session.amount_total,
+      currency: session.currency,
+    });
+
+    if (!finalized.ok) {
+      console.error("Stripe callback could not finalize order:", finalized.message, orderId);
+      res.redirect(buildRedirect("payment=failed"));
+      return;
+    }
+
+    res.redirect(
+      buildRedirect(
+        `session_id=${encodeURIComponent(session.id)}&payment=success`
+      )
+    );
+  } catch (error) {
+    console.error("Stripe callback error:", error);
+    res.redirect(buildRedirect("payment=failed"));
   }
 }
 
@@ -294,31 +630,48 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
   }
 
   try {
-    if (event.type === "checkout.session.completed") {
+    if (
+      event.type === "checkout.session.completed" ||
+      event.type === "checkout.session.async_payment_succeeded"
+    ) {
       const session = event.data.object as Stripe.Checkout.Session;
       const orderId = session.metadata?.orderId;
       if (orderId && session.payment_status === "paid") {
-        const paymentIntentId =
-          typeof session.payment_intent === "string"
-            ? session.payment_intent
-            : session.payment_intent?.id;
-        await finalizePaidOrder(orderId, session.id, paymentIntentId, {
-          eventId: event.id,
-          type: event.type,
-          amount_total: session.amount_total,
-          currency: session.currency,
-        });
+        const orderOid = toObjectId(orderId);
+        const order = orderOid
+          ? await getCollection<IOrder>("orders").findOne({ _id: orderOid })
+          : null;
+        if (order) {
+          const mismatch = validateSessionAgainstOrder(order, session);
+          if (mismatch) {
+            console.error("Stripe webhook verification mismatch:", mismatch, orderId);
+            await markPaymentFailed(orderId, session.id);
+          } else {
+            const paymentIntentId =
+              typeof session.payment_intent === "string"
+                ? session.payment_intent
+                : session.payment_intent?.id;
+            const finalized = await finalizePaidOrder(orderId, session.id, paymentIntentId, {
+              verifiedVia: "webhook",
+              eventId: event.id,
+              type: event.type,
+              amount_total: session.amount_total,
+              currency: session.currency,
+            });
+            if (!finalized.ok) {
+              console.error("Stripe webhook finalize failed:", finalized.message, orderId);
+            }
+          }
+        }
       }
-    } else if (event.type === "checkout.session.expired") {
+    } else if (
+      event.type === "checkout.session.expired" ||
+      event.type === "checkout.session.async_payment_failed"
+    ) {
       const session = event.data.object as Stripe.Checkout.Session;
       const orderId = session.metadata?.orderId;
-      const orderOid = toObjectId(orderId);
-      if (orderOid) {
-        const ordersCollection = getCollection<IOrder>("orders");
-        await ordersCollection.updateOne(
-          { _id: orderOid, paymentStatus: { $nin: ["paid", "completed"] } },
-          { $set: { paymentStatus: "failed", updatedAt: new Date() } }
-        );
+      if (orderId) {
+        await markPaymentFailed(orderId, session.id);
       }
     }
 

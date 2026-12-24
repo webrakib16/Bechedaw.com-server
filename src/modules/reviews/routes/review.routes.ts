@@ -10,9 +10,9 @@ import { requireAuth, requireRole } from "../../../middleware/auth.middleware";
 
 const router = Router();
 
-router.get("/", getReviews);
+router.get("/", requireAuth, getReviews);
 router.get("/me", requireAuth, getMyReviews);
-router.get("/listing/:id", getListingReviews);
+router.get("/listing/:id", requireAuth, getListingReviews);
 router.post("/", requireAuth, createReview);
 router.delete("/:id", requireAuth, requireRole("admin"), deleteReview);
 

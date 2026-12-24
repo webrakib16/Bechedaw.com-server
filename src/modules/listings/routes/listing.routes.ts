@@ -27,8 +27,8 @@ router.get("/featured", getFeaturedListings);
 // Seller-specific route (MUST be before /:id)
 router.get("/seller/me", requireAuth, requireRole("seller", "admin"), getMyListings);
 
-// Single listing view
-router.get("/:id", optionalAuth, getListing);
+// Single listing view requires authentication; public grids use GET /listings
+router.get("/:id", requireAuth, getListing);
 
 // Create listing: approved sellers or admin only
 router.post("/", requireAuth, requireRole("seller", "admin"), requireSellerApproved(), createListing);

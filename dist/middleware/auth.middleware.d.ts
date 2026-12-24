@@ -23,6 +23,7 @@ export interface AuthenticatedRequest extends Request {
 }
 /**
  * Require authentication middleware.
+ * Verifies the Authorization: Bearer <JWT> token via JWKS.
  * Rejects unauthenticated and banned users.
  */
 export declare function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void>;
@@ -38,7 +39,7 @@ export declare function requireRole(...roles: UserRole[]): (req: AuthenticatedRe
 export declare function requireSellerApproved(): (req: AuthenticatedRequest, res: Response, next: NextFunction) => void;
 /**
  * Optional authentication middleware.
- * Attaches user to req.user if a valid session/JWT exists, without failing if absent.
+ * Attaches user to req.user if a valid Bearer JWT exists, without failing if absent.
  */
 export declare function optionalAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction): Promise<void>;
 //# sourceMappingURL=auth.middleware.d.ts.map

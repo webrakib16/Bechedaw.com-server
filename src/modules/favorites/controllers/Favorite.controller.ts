@@ -1,7 +1,10 @@
 import { Request, Response } from "express";
+import { ObjectId } from "mongodb";
 import { toggleFavoriteSchema } from "../validation/favorite.validation";
 import type { IFavorite } from "../Models/Favorite";
 import type { IListing } from "../../listings/Models/Listing";
+import type { ICategory } from "../../categories/Models/Category";
+import type { IUser } from "../../users/Models/User";
 import { getCollection, toObjectId } from "../../../config/Database";
 import { getQueryString } from "../../../utils/params";
 import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
@@ -69,34 +72,106 @@ export async function getUserFavorites(req: Request, res: Response): Promise<voi
     const favoritesCollection = getCollection<IFavorite>("favorites");
     const skip = (page - 1) * limit;
 
-    const [items, total] = await Promise.all([
-      favoritesCollection
-        .aggregate([
-          { $match: { userId: userOid } },
-          { $sort: { createdAt: -1 } },
-          { $skip: skip },
-          { $limit: limit },
-          {
-            $lookup: {
-              from: "listings",
-              localField: "listingId",
-              foreignField: "_id",
-              as: "listing",
-            },
+    const favoriteDocs = (await favoritesCollection
+      .aggregate([
+        { $match: { userId: userOid } },
+        { $sort: { createdAt: -1 } },
+        { $skip: skip },
+        { $limit: limit },
+        {
+          $lookup: {
+            from: "listings",
+            localField: "listingId",
+            foreignField: "_id",
+            as: "listing",
           },
-          { $unwind: { path: "$listing", preserveNullAndEmptyArrays: true } },
-          {
-            $project: {
-              favoriteId: "$_id",
-              createdAt: 1,
-              listingId: 1,
-              listing: 1,
-            },
+        },
+        { $unwind: { path: "$listing", preserveNullAndEmptyArrays: true } },
+        {
+          $project: {
+            favoriteId: "$_id",
+            createdAt: 1,
+            listingId: 1,
+            listing: 1,
           },
-        ])
-        .toArray(),
-      favoritesCollection.countDocuments({ userId: userOid }),
+        },
+      ])
+      .toArray()) as {
+      favoriteId?: ObjectId;
+      createdAt?: Date;
+      listingId?: ObjectId;
+      listing?: (IListing & { _id?: ObjectId }) | null;
+    }[];
+
+    const total = await favoritesCollection.countDocuments({ userId: userOid });
+
+    const listings = favoriteDocs
+      .map((favorite) => favorite.listing)
+      .filter(
+        (listing): listing is IListing & { _id?: ObjectId } =>
+          Boolean(listing?._id)
+      );
+
+    const categoryIds = [
+      ...new Set(listings.map((listing) => listing.categoryId.toString())),
+    ]
+      .map((id) => toObjectId(id))
+      .filter((id): id is ObjectId => id !== null);
+    const sellerIds = [
+      ...new Set(listings.map((listing) => listing.sellerId.toString())),
+    ]
+      .map((id) => toObjectId(id))
+      .filter((id): id is ObjectId => id !== null);
+
+    const [categories, sellers] = await Promise.all([
+      categoryIds.length > 0
+        ? getCollection<ICategory>("categories")
+            .find(
+              { _id: { $in: categoryIds } },
+              { projection: { name: 1, slug: 1 } }
+            )
+            .toArray()
+        : [],
+      sellerIds.length > 0
+        ? getCollection<IUser>("users")
+            .find(
+              { _id: { $in: sellerIds } },
+              {
+                projection: {
+                  name: 1,
+                  profileImage: 1,
+                  avatar: 1,
+                  businessName: 1,
+                  businessDescription: 1,
+                },
+              }
+            )
+            .toArray()
+        : [],
     ]);
+
+    const categoryMap = new Map(
+      categories.map((category) => [category._id.toString(), category])
+    );
+    const sellerMap = new Map(
+      sellers.map((seller) => [seller._id.toString(), seller])
+    );
+
+    const items = favoriteDocs.map((favorite) => {
+      if (!favorite.listing) return favorite;
+      const listing = favorite.listing;
+      return {
+        ...favorite,
+        listing: {
+          ...listing,
+          categoryId:
+            categoryMap.get(listing.categoryId.toString()) ??
+            listing.categoryId,
+          sellerId:
+            sellerMap.get(listing.sellerId.toString()) ?? listing.sellerId,
+        },
+      };
+    });
 
     successResponse(
       res,

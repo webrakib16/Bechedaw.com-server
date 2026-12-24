@@ -132,10 +132,16 @@ export async function getListings(req: Request, res: Response): Promise<void> {
     const query: Filter<IListing> = {};
 
     const category = getQueryString(req.query.category);
-    if (category) {
+    if (category && category !== "all") {
       const categoryId = toObjectId(category);
       if (categoryId) {
         query.categoryId = categoryId;
+      } else {
+        // Also allow human-friendly category slugs (e.g. "toys-games").
+        const categoryDoc = await getCollection<ICategory>("categories").findOne({
+          slug: category,
+        });
+        query.categoryId = categoryDoc?._id ?? new ObjectId("000000000000000000000000");
       }
     }
 

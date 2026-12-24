@@ -1,7 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { fromNodeHeaders } from "better-auth/node";
-import { getAuthForRoute } from "../config/auth";
-import { getCollection, toObjectId } from "../config/Database";
+import { verifyJwtToken } from "../config/jwt";
 import type { IUser } from "../modules/users/Models/User";
 import { errorResponse } from "../utils/apiResponse";
 
@@ -64,113 +62,52 @@ function toAuthUser(user: {
   };
 }
 
-/**
- * Hydrate fresh role/approval/ban state from MongoDB so admin changes
- * take effect immediately even before session cookie cache expires.
- */
-async function hydrateUserFromDb(authUser: AuthUser): Promise<AuthUser | null> {
-  const oid = toObjectId(authUser.id);
-  const users = getCollection<IUser>("users");
-  const dbUser = oid
-    ? await users.findOne(
-        { _id: oid },
-        {
-          projection: {
-            email: 1,
-            name: 1,
-            role: 1,
-            isSellerApproved: 1,
-            sellerApplicationStatus: 1,
-            sellerStatus: 1,
-            isBanned: 1,
-          },
-        }
-      )
-    : await users.findOne(
-        { email: authUser.email },
-        {
-          projection: {
-            email: 1,
-            name: 1,
-            role: 1,
-            isSellerApproved: 1,
-            sellerApplicationStatus: 1,
-            sellerStatus: 1,
-            isBanned: 1,
-          },
-        }
-      );
-
-  if (!dbUser) {
-    return authUser;
-  }
-
-  const appStatus = dbUser.sellerApplicationStatus ?? "none";
-  const sellerStatus = dbUser.sellerStatus ?? appStatus;
-
-  return {
-    id: dbUser._id.toString(),
-    email: dbUser.email,
-    name: dbUser.name,
-    role: normalizeRole(dbUser.role),
-    isSellerApproved: Boolean(dbUser.isSellerApproved) || sellerStatus === "approved",
-    sellerApplicationStatus: appStatus,
-    sellerStatus,
-    isBanned: Boolean(dbUser.isBanned),
-  };
+function getBearerToken(req: Request): string | null {
+  const header = req.headers.authorization;
+  if (!header?.startsWith("Bearer ")) return null;
+  const token = header.slice(7).trim();
+  return token || null;
 }
 
 /**
- * Resolve authenticated user from either:
- * 1) Better Auth session cookies (via auth.api.getSession), or
- * 2) Better Auth JWT Bearer token (Authorization: Bearer <token>).
+ * Verify the Bearer JWT against the Better Auth JWKS endpoint and build
+ * the request user from its claims.
  */
-async function resolveSessionUser(req: Request): Promise<AuthUser | null> {
-  const auth = await getAuthForRoute();
-  if (!auth) return null;
+async function resolveUserFromToken(req: Request): Promise<AuthUser | null> {
+  const token = getBearerToken(req);
+  if (!token) return null;
 
-  // 1) Try Better Auth session (handles cookies automatically)
-  const session = await auth.api.getSession({
-    headers: fromNodeHeaders(req.headers),
+  let payload;
+  try {
+    payload = await verifyJwtToken(token);
+  } catch {
+    return null;
+  }
+
+  const id =
+    typeof payload.id === "string"
+      ? payload.id
+      : typeof payload.sub === "string"
+        ? payload.sub
+        : "";
+
+  if (!id || typeof payload.email !== "string") return null;
+
+  return toAuthUser({
+    id,
+    email: payload.email,
+    name: typeof payload.name === "string" ? payload.name : "",
+    role: payload.role,
+    isSellerApproved: payload.isSellerApproved,
+    sellerApplicationStatus: payload.sellerApplicationStatus,
+    sellerStatus: payload.sellerStatus,
+    isBanned: payload.isBanned,
   });
-  if (session?.user) {
-    return hydrateUserFromDb(toAuthUser(session.user));
-  }
-
-  // 2) Try Bearer JWT token (Better Auth JWT plugin)
-  const authHeader = req.headers.authorization;
-  if (authHeader?.startsWith("Bearer ")) {
-    const token = authHeader.slice(7).trim();
-    if (token) {
-      const verifyFn = (auth.api as Record<string, unknown>).verifyJWT as
-        | ((args: { body: { token: string } }) => Promise<{ payload?: Record<string, unknown> }>)
-        | undefined;
-      if (typeof verifyFn === "function") {
-        const verified = await verifyFn({ body: { token } });
-        const payload = verified?.payload;
-        if (payload && typeof payload.id === "string" && typeof payload.email === "string") {
-          return hydrateUserFromDb(
-            toAuthUser({
-              id: payload.id,
-              email: payload.email,
-              name: typeof payload.name === "string" ? payload.name : "",
-              role: payload.role,
-              isSellerApproved: payload.isSellerApproved,
-              sellerApplicationStatus: payload.sellerApplicationStatus,
-              sellerStatus: payload.sellerStatus,
-              isBanned: payload.isBanned,
-            })
-          );
-        }
-      }
-    }
-  }
-
-  return null;
 }
 
 /**
  * Require authentication middleware.
+ * Verifies the Authorization: Bearer <JWT> token via JWKS.
  * Rejects unauthenticated and banned users.
  */
 export async function requireAuth(
@@ -179,7 +116,7 @@ export async function requireAuth(
   next: NextFunction
 ): Promise<void> {
   try {
-    const user = await resolveSessionUser(req);
+    const user = await resolveUserFromToken(req);
     if (!user) {
       errorResponse(res, "Unauthorized", 401);
       return;
@@ -194,7 +131,7 @@ export async function requireAuth(
     next();
   } catch (error) {
     console.error("Auth middleware error:", error);
-    errorResponse(res, "Invalid or expired session", 401);
+    errorResponse(res, "Authentication failed", 401);
   }
 }
 
@@ -249,7 +186,7 @@ export function requireSellerApproved() {
 
 /**
  * Optional authentication middleware.
- * Attaches user to req.user if a valid session/JWT exists, without failing if absent.
+ * Attaches user to req.user if a valid Bearer JWT exists, without failing if absent.
  */
 export async function optionalAuth(
   req: AuthenticatedRequest,
@@ -257,7 +194,7 @@ export async function optionalAuth(
   next: NextFunction
 ): Promise<void> {
   try {
-    const user = await resolveSessionUser(req);
+    const user = await resolveUserFromToken(req);
     if (user && !user.isBanned) {
       req.user = user;
     }

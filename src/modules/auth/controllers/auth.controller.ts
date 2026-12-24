@@ -6,6 +6,30 @@ import { getAuthForRoute } from "../../../config/auth";
 import { errorResponse, successResponse } from "../../../utils/apiResponse";
 
 /**
+ * Exchange Better Auth session cookies from a signIn/signUp response
+ * for a real signed JWT from the Better Auth JWT plugin.
+ */
+async function issueJwtFromCookies(
+  auth: Awaited<ReturnType<typeof getAuthForRoute>>,
+  setCookie: string[]
+): Promise<string | undefined> {
+  if (setCookie.length === 0) return undefined;
+  try {
+    const cookieHeader = setCookie.map((c) => c.split(";")[0]).join("; ");
+    const getTokenFn = (auth.api as Record<string, unknown>).getToken as
+      | ((args: { headers: Headers }) => Promise<{ token?: string }>)
+      | undefined;
+    if (typeof getTokenFn !== "function") return undefined;
+    const tokenRes = await getTokenFn({
+      headers: new Headers({ cookie: cookieHeader }),
+    });
+    return typeof tokenRes?.token === "string" ? tokenRes.token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Login - Authenticates via Better Auth email/password and returns user + session info.
  */
 export async function login(req: Request, res: Response): Promise<void> {
@@ -43,14 +67,15 @@ export async function login(req: Request, res: Response): Promise<void> {
     }
 
     const payload = (await authRes.json()) as {
-      token?: string;
       user?: Record<string, unknown>;
     };
+
+    const jwtToken = await issueJwtFromCookies(auth, setCookie);
 
     successResponse(
       res,
       {
-        token: payload.token,
+        token: jwtToken,
         user: dbUser
           ? {
               id: dbUser._id?.toString(),
@@ -62,6 +87,10 @@ export async function login(req: Request, res: Response): Promise<void> {
               sellerStatus: dbUser.sellerStatus ?? dbUser.sellerApplicationStatus ?? "none",
               isBanned: Boolean(dbUser.isBanned),
               profileImage: dbUser.profileImage ?? dbUser.avatar ?? dbUser.image,
+              phone: dbUser.phone,
+              address: dbUser.address,
+              businessName: dbUser.businessName,
+              businessDescription: dbUser.businessDescription,
             }
           : payload.user,
       },
@@ -119,9 +148,10 @@ export async function register(req: Request, res: Response): Promise<void> {
     }
 
     const payload = (await authRes.json()) as {
-      token?: string;
       user?: { id?: string; email?: string; name?: string };
     };
+
+    const jwtToken = await issueJwtFromCookies(auth, setCookie);
 
     // Apply requested role & marketplace defaults in MongoDB
     const isSellerSignup = role === "seller";
@@ -150,7 +180,7 @@ export async function register(req: Request, res: Response): Promise<void> {
     successResponse(
       res,
       {
-        token: payload.token,
+        token: jwtToken,
         user: updatedUser
           ? {
               id: updatedUser._id?.toString(),
@@ -162,6 +192,10 @@ export async function register(req: Request, res: Response): Promise<void> {
               sellerStatus: updatedUser.sellerStatus,
               isBanned: Boolean(updatedUser.isBanned),
               profileImage: updatedUser.profileImage ?? updatedUser.avatar ?? updatedUser.image,
+              phone: updatedUser.phone,
+              address: updatedUser.address,
+              businessName: updatedUser.businessName,
+              businessDescription: updatedUser.businessDescription,
             }
           : payload.user,
       },

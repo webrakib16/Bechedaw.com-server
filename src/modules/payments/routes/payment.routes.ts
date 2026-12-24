@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   createCheckoutSession,
+  stripeCheckoutCallback,
   verifyCheckoutSession,
   getPayments,
   getPayment,
@@ -8,6 +9,9 @@ import {
 import { requireAuth } from "../../../middleware/auth.middleware";
 
 const router = Router();
+
+// Stripe redirects the buyer's browser here after payment (server-side verification).
+router.get("/stripe/callback", stripeCheckoutCallback);
 
 router.get("/", requireAuth, getPayments);
 router.get("/:id", requireAuth, getPayment);

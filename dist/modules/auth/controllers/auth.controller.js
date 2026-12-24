@@ -3,6 +3,27 @@ import { getCollection, toObjectId } from "../../../config/Database";
 import { getAuthForRoute } from "../../../config/auth";
 import { errorResponse, successResponse } from "../../../utils/apiResponse";
 /**
+ * Exchange Better Auth session cookies from a signIn/signUp response
+ * for a real signed JWT from the Better Auth JWT plugin.
+ */
+async function issueJwtFromCookies(auth, setCookie) {
+    if (setCookie.length === 0)
+        return undefined;
+    try {
+        const cookieHeader = setCookie.map((c) => c.split(";")[0]).join("; ");
+        const getTokenFn = auth.api.getToken;
+        if (typeof getTokenFn !== "function")
+            return undefined;
+        const tokenRes = await getTokenFn({
+            headers: new Headers({ cookie: cookieHeader }),
+        });
+        return typeof tokenRes?.token === "string" ? tokenRes.token : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+/**
  * Login - Authenticates via Better Auth email/password and returns user + session info.
  */
 export async function login(req, res) {
@@ -34,8 +55,9 @@ export async function login(req, res) {
             res.setHeader("Set-Cookie", setCookie);
         }
         const payload = (await authRes.json());
+        const jwtToken = await issueJwtFromCookies(auth, setCookie);
         successResponse(res, {
-            token: payload.token,
+            token: jwtToken,
             user: dbUser
                 ? {
                     id: dbUser._id?.toString(),
@@ -47,6 +69,10 @@ export async function login(req, res) {
                     sellerStatus: dbUser.sellerStatus ?? dbUser.sellerApplicationStatus ?? "none",
                     isBanned: Boolean(dbUser.isBanned),
                     profileImage: dbUser.profileImage ?? dbUser.avatar ?? dbUser.image,
+                    phone: dbUser.phone,
+                    address: dbUser.address,
+                    businessName: dbUser.businessName,
+                    businessDescription: dbUser.businessDescription,
                 }
                 : payload.user,
         }, "Login successful");
@@ -96,6 +122,7 @@ export async function register(req, res) {
             res.setHeader("Set-Cookie", setCookie);
         }
         const payload = (await authRes.json());
+        const jwtToken = await issueJwtFromCookies(auth, setCookie);
         // Apply requested role & marketplace defaults in MongoDB
         const isSellerSignup = role === "seller";
         const now = new Date();
@@ -115,7 +142,7 @@ export async function register(req, res) {
             },
         }, { returnDocument: "after", projection: { passwordHash: 0 } });
         successResponse(res, {
-            token: payload.token,
+            token: jwtToken,
             user: updatedUser
                 ? {
                     id: updatedUser._id?.toString(),
@@ -127,6 +154,10 @@ export async function register(req, res) {
                     sellerStatus: updatedUser.sellerStatus,
                     isBanned: Boolean(updatedUser.isBanned),
                     profileImage: updatedUser.profileImage ?? updatedUser.avatar ?? updatedUser.image,
+                    phone: updatedUser.phone,
+                    address: updatedUser.address,
+                    businessName: updatedUser.businessName,
+                    businessDescription: updatedUser.businessDescription,
                 }
                 : payload.user,
         }, isSellerSignup

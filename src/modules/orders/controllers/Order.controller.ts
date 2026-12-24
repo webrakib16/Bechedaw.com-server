@@ -3,6 +3,7 @@ import { ObjectId, type Filter, type WithId } from "mongodb";
 import { orderCreateSchema, idParamSchema } from "../validation/order.validation";
 import type { IOrder } from "../Models/Order";
 import type { IListing } from "../../listings/Models/Listing";
+import type { IPayment } from "../../payments/Models/Payment";
 import type { IUser } from "../../users/Models/User";
 import { getCollection, toObjectId } from "../../../config/Database";
 import { getParam, getQueryString } from "../../../utils/params";
@@ -140,6 +141,14 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
     }
 
     const populated = await populateOrders([created]);
+    try {
+      await getCollection("cart_items").deleteOne({
+        userId: buyerId,
+        listingId: listingOid,
+      });
+    } catch (cartError) {
+      console.error("Failed to remove ordered item from cart:", cartError);
+    }
     successResponse(res, populated[0], "Order created successfully", 201);
   } catch (error) {
     console.error("Create order error:", error);
@@ -380,24 +389,38 @@ export async function cancelOrder(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    const paid = isOrderPaid(order.paymentStatus);
+    const now = new Date();
     const updated = await ordersCollection.findOneAndUpdate(
-      { _id: oid },
+      { _id: oid, status: { $nin: ["shipped", "delivered"] } },
       {
         $set: {
-          status: isOrderPaid(order.paymentStatus) ? "refunded" : "cancelled",
-          ...(isOrderPaid(order.paymentStatus) ? { paymentStatus: "refunded" } : {}),
-          updatedAt: new Date(),
+          status: paid ? "refunded" : "cancelled",
+          ...(paid ? { paymentStatus: "refunded" } : {}),
+          updatedAt: now,
         },
       },
       { returnDocument: "after" }
     );
 
+    if (!updated) {
+      errorResponse(res, "Order can no longer be cancelled", 400);
+      return;
+    }
+
+    // Keep the payment record status in sync with the order lifecycle.
+    const paymentsCollection = getCollection<IPayment>("payments");
+    await paymentsCollection.updateOne(
+      { orderId: order._id, status: { $ne: "refunded" } },
+      { $set: { status: paid ? "refunded" : "failed", updatedAt: now } }
+    );
+
     // Re-open listing if it was marked sold
-    if (isOrderPaid(order.paymentStatus)) {
+    if (paid) {
       const listingsCollection = getCollection<IListing>("listings");
       await listingsCollection.updateOne(
         { _id: order.listingId, status: "sold" },
-        { $set: { status: "approved", updatedAt: new Date() } }
+        { $set: { status: "approved", updatedAt: now } }
       );
     }
 

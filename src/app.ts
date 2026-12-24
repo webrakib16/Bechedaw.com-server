@@ -77,8 +77,8 @@ app.use("/api/auth", async (req: Request, res: Response) => {
       return;
     }
     const handler = toNodeHandler(auth);
-    // Preserve full /api/auth/... path for Better Auth handler after Express prefix stripping
-    req.url = req.originalUrl;
+    // Express has already stripped the /api/auth mount prefix from req.url;
+    // better-call reconstructs the full path from baseUrl + req.url.
     await handler(req, res);
   } catch (error) {
     console.error("Auth handler error:", error);
@@ -91,6 +91,19 @@ app.use("/api/auth", async (req: Request, res: Response) => {
       });
     }
   }
+});
+
+// Root API status route
+app.get("/", (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    message: "Bechedaw.com API server is running",
+    data: {
+      health: "/api/health",
+      environment: env.NODE_ENV,
+    },
+    error: null,
+  });
 });
 
 // Health check

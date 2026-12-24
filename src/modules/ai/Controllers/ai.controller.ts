@@ -55,6 +55,50 @@ function extractSearchHints(message: string): { keywords: string[]; maxPrice?: n
   return { keywords, maxPrice };
 }
 
+type HistoryEntry = {
+  role: "user" | "model";
+  text: string;
+};
+
+/**
+ * Normalize stored chat history into a valid Gemini conversation history.
+ * UI-only assistant greetings at the start are dropped, roles are normalized
+ * to user/model, consecutive entries are merged, and the history must start
+ * with a user turn and end with a completed model turn.
+ */
+function normalizeChatHistory(
+  history: { role: string; content: string }[] | undefined
+): HistoryEntry[] {
+  const normalized = (history ?? [])
+    .map((entry) => ({
+      role: (entry.role === "assistant" || entry.role === "model"
+        ? "model"
+        : "user") as HistoryEntry["role"],
+      text: entry.content.trim(),
+    }))
+    .filter((entry) => entry.text.length > 0);
+
+  while (normalized.length > 0 && normalized[0].role !== "user") {
+    normalized.shift();
+  }
+
+  const merged: HistoryEntry[] = [];
+  for (const entry of normalized) {
+    const previous = merged[merged.length - 1];
+    if (previous && previous.role === entry.role) {
+      previous.text = `${previous.text}\n\n${entry.text}`;
+    } else {
+      merged.push({ ...entry });
+    }
+  }
+
+  while (merged.length > 0 && merged[merged.length - 1].role !== "model") {
+    merged.pop();
+  }
+
+  return merged.slice(-20);
+}
+
 export async function chatWithAssistant(req: Request, res: Response): Promise<void> {
   try {
     const parsed = chatMessageSchema.safeParse(req.body);
@@ -162,13 +206,13 @@ export async function chatWithAssistant(req: Request, res: Response): Promise<vo
 
     const genAI = new GoogleGenerativeAI(env.GEMINI_API_KEY);
     const model = genAI.getGenerativeModel({
-      model: "gemini-1.5-flash",
+      model: env.GEMINI_MODEL || "gemini-1.5-flash",
       systemInstruction: SYSTEM_INSTRUCTION,
     });
 
-    const formattedHistory = history.slice(-10).map((entry) => ({
-      role: entry.role === "assistant" ? "model" : entry.role,
-      parts: [{ text: entry.content }],
+    const formattedHistory = normalizeChatHistory(history).map((entry) => ({
+      role: entry.role,
+      parts: [{ text: entry.text }],
     }));
 
     const chat = model.startChat({ history: formattedHistory });

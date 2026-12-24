@@ -46,6 +46,7 @@ function buildAuth(db: Db) {
       },
     },
     user: {
+      modelName: "users",
       additionalFields: {
         role: {
           type: "string",
@@ -104,12 +105,19 @@ function buildAuth(db: Db) {
       },
     },
     session: {
+      modelName: "sessions",
       expiresIn: 60 * 60 * 24 * 7, // 7 days
       updateAge: 60 * 60 * 24, // 24 hours
       cookieCache: {
         enabled: true,
         maxAge: 60 * 5, // 5 minutes
       },
+    },
+    account: {
+      modelName: "accounts",
+    },
+    verification: {
+      modelName: "verifications",
     },
     trustedOrigins: [env.FRONTEND_URL],
     advanced: {
