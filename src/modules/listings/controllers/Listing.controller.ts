@@ -6,6 +6,8 @@ import type { IListing } from "../Models/Listing";
 import type { ICategory } from "../../categories/Models/Category";
 import type { IUser } from "../../users/Models/User";
 import type { IOrder } from "../../orders/Models/Order";
+import type { IReview } from "../../reviews/Models/Review";
+import type { IInquiry } from "../../inquiries/Models/Inquiry";
 import { getCollection, toObjectId } from "../../../config/Database";
 import { getParam, getQueryString } from "../../../utils/params";
 import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
@@ -276,22 +278,207 @@ export async function getListing(req: Request, res: Response): Promise<void> {
         avatar: 1,
         profileImage: 1,
         businessName: 1,
+        businessDescription: 1,
         phone: 1,
         address: 1,
+        createdAt: 1,
         isSellerApproved: 1,
         sellerStatus: 1,
         sellerApplicationStatus: 1,
       },
     });
 
+    const sellerId = listing.sellerId;
+    const [reviewAgg, completedOrders, activeListings, inquiryDocs] = await Promise.all([
+      getCollection<IReview>("reviews")
+        .aggregate<{ avgRating: number; count: number }>([
+          { $match: { sellerId } },
+          {
+            $group: {
+              _id: null,
+              avgRating: { $avg: "$rating" },
+              count: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray(),
+      getCollection<IOrder>("orders").countDocuments({
+        sellerId,
+        status: "delivered",
+      }),
+      listingsCollection.countDocuments({
+        sellerId,
+        status: { $in: ["approved", "active"] },
+      }),
+      getCollection<IInquiry>("inquiries")
+        .find(
+          { sellerId },
+          { projection: { status: 1, createdAt: 1, repliedAt: 1 } }
+        )
+        .toArray(),
+    ]);
+
+    const answeredInquiries = inquiryDocs.filter(
+      (item) => item.status === "answered" && item.repliedAt instanceof Date
+    );
+    const responseRate =
+      inquiryDocs.length > 0
+        ? Math.round((answeredInquiries.length / inquiryDocs.length) * 100)
+        : null;
+    const avgResponseHours =
+      answeredInquiries.length > 0
+        ? Math.round(
+            (answeredInquiries.reduce(
+              (sum, item) =>
+                sum +
+                Math.max(
+                  0,
+                  (item.repliedAt!.getTime() - item.createdAt.getTime()) / (1000 * 60 * 60)
+                ),
+              0
+            ) /
+              answeredInquiries.length) *
+              10
+          ) / 10
+        : null;
+
+    const sellerDoc =
+      typeof populated[0].sellerId === "object" && "name" in populated[0].sellerId
+        ? populated[0].sellerId
+        : null;
+    const isVerified = Boolean(
+      sellerDoc?.isSellerApproved ||
+        sellerDoc?.sellerStatus === "approved" ||
+        sellerDoc?.sellerApplicationStatus === "approved"
+    );
+
+    const sellerStats = {
+      isVerified,
+      averageRating:
+        reviewAgg[0] && reviewAgg[0].count > 0
+          ? Math.round(reviewAgg[0].avgRating * 10) / 10
+          : null,
+      reviewCount: reviewAgg[0]?.count ?? 0,
+      completedOrders,
+      activeListings,
+      responseRate,
+      responseTimeHours: avgResponseHours,
+    };
+
     // Increment views asynchronously for public views
     if (!isOwner && !isAdmin) {
       await listingsCollection.updateOne({ _id: oid }, { $inc: { views: 1 } });
     }
 
-    successResponse(res, populated[0], "Listing fetched successfully");
+    successResponse(
+      res,
+      { ...populated[0], sellerStats },
+      "Listing fetched successfully"
+    );
   } catch (error) {
     console.error("Get listing error:", error);
+    errorResponse(res, "Internal server error", 500);
+  }
+}
+
+export async function getListingInsights(req: Request, res: Response): Promise<void> {
+  try {
+    const id = getParam(req.params.id);
+    const result = idParamSchema.safeParse({ id });
+    if (!result.success) {
+      errorResponse(res, "Invalid listing ID format", 400, result.error.flatten());
+      return;
+    }
+
+    const oid = toObjectId(id);
+    if (!oid) {
+      errorResponse(res, "Invalid listing ID format", 400);
+      return;
+    }
+
+    const listingsCollection = getCollection<IListing>("listings");
+    const listing = await listingsCollection.findOne({ _id: oid });
+    if (!listing) {
+      notFoundResponse(res, "Listing not found");
+      return;
+    }
+
+    const activeFilter = {
+      _id: { $ne: oid },
+      status: { $in: ["approved", "active"] as ListingStatus[] },
+    };
+
+    const [similarDocs, moreFromSellerDocs, relatedCategoryDocs, comparableDocs] =
+      await Promise.all([
+        listingsCollection
+          .find({ ...activeFilter, categoryId: listing.categoryId })
+          .sort({ isFeatured: -1, views: -1, createdAt: -1 })
+          .limit(6)
+          .toArray(),
+        listingsCollection
+          .find({ ...activeFilter, sellerId: listing.sellerId })
+          .sort({ createdAt: -1 })
+          .limit(4)
+          .toArray(),
+        getCollection<ICategory>("categories")
+          .find({ _id: { $ne: listing.categoryId }, isActive: true })
+          .sort({ sortOrder: 1, name: 1 })
+          .limit(8)
+          .toArray(),
+        listingsCollection
+          .find(
+            { ...activeFilter, categoryId: listing.categoryId },
+            { projection: { title: 1, price: 1, condition: 1, images: 1, location: 1 } }
+          )
+          .sort({ price: 1 })
+          .limit(20)
+          .toArray(),
+      ]);
+
+    const [similarProducts, moreFromSeller] = await Promise.all([
+      populateListings(similarDocs),
+      populateListings(moreFromSellerDocs),
+    ]);
+
+    const prices = comparableDocs.map((item) => item.price).filter((p) => Number.isFinite(p) && p > 0);
+    const sufficientData = prices.length >= 2;
+    const priceComparison = sufficientData
+      ? {
+          sufficientData: true,
+          count: prices.length,
+          minPrice: Math.min(...prices),
+          maxPrice: Math.max(...prices),
+          averagePrice: Math.round(prices.reduce((a, b) => a + b, 0) / prices.length),
+          comparables: comparableDocs.slice(0, 4).map((item) => ({
+            id: item._id.toString(),
+            title: item.title,
+            price: item.price,
+            condition: item.condition,
+            location: item.location,
+            image: item.images[0] ?? "",
+          })),
+        }
+      : {
+          sufficientData: false,
+          count: prices.length,
+          minPrice: null,
+          maxPrice: null,
+          averagePrice: null,
+          comparables: [],
+        };
+
+    successResponse(
+      res,
+      {
+        similarProducts,
+        moreFromSeller,
+        relatedCategories: relatedCategoryDocs,
+        priceComparison,
+      },
+      "Listing insights fetched successfully"
+    );
+  } catch (error) {
+    console.error("Get listing insights error:", error);
     errorResponse(res, "Internal server error", 500);
   }
 }
@@ -310,7 +497,22 @@ export async function createListing(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const { title, description, images, price, categoryId, condition, location } = result.data;
+    const {
+      title,
+      description,
+      images,
+      videoUrl,
+      price,
+      originalPrice,
+      isNegotiable,
+      warranty,
+      categoryId,
+      condition,
+      conditionGrade,
+      specifications,
+      delivery,
+      location,
+    } = result.data;
     const categoryOid = toObjectId(categoryId);
     if (!categoryOid) {
       errorResponse(res, "Invalid category ID", 400);
@@ -329,9 +531,16 @@ export async function createListing(req: Request, res: Response): Promise<void> 
       title,
       description,
       images,
+      ...(videoUrl ? { videoUrl } : {}),
       price,
+      ...(originalPrice !== undefined ? { originalPrice } : {}),
+      ...(isNegotiable !== undefined ? { isNegotiable } : {}),
+      ...(warranty ? { warranty } : {}),
       categoryId: categoryOid,
       condition,
+      ...(conditionGrade ? { conditionGrade } : {}),
+      ...(specifications && Object.keys(specifications).length > 0 ? { specifications } : {}),
+      ...(delivery ? { delivery } : {}),
       location,
       sellerId,
       status: "pending",
@@ -403,9 +612,10 @@ export async function updateListing(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const { categoryId, ...rest } = bodyResult.data;
+    const { categoryId, videoUrl, ...rest } = bodyResult.data;
     const setFields: Partial<IListing> = {
       ...rest,
+      ...(videoUrl !== undefined && videoUrl !== "" ? { videoUrl } : {}),
       // Re-submit for admin review when edited by seller
       ...(isAdmin ? {} : { status: "pending" }),
       updatedAt: new Date(),

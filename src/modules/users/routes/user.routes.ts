@@ -4,6 +4,7 @@ import {
   updateProfile,
   getMySellerApplication,
   submitSellerApplication,
+  getPublicSellerProfile,
   getAllUsers,
   getSellerApplications,
   approveSeller,
@@ -21,6 +22,9 @@ router.get("/me", requireAuth, getMe);
 router.patch("/me", requireAuth, updateProfile);
 router.get("/me/seller-application", requireAuth, getMySellerApplication);
 router.post("/me/seller-application", requireAuth, submitSellerApplication);
+
+// Public seller profile route (must be before /:id routes)
+router.get("/sellers/:id", getPublicSellerProfile);
 
 // Admin routes
 router.get("/seller-applications", requireAuth, requireRole("admin"), getSellerApplications);

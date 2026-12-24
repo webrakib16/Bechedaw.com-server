@@ -10,6 +10,10 @@ import {
 } from "../validation/user.validation";
 import type { IUser } from "../Models/User";
 import type { ISellerApplication } from "../Models/SellerApplication";
+import type { IListing } from "../../listings/Models/Listing";
+import type { IOrder } from "../../orders/Models/Order";
+import type { IReview } from "../../reviews/Models/Review";
+import type { IInquiry } from "../../inquiries/Models/Inquiry";
 import { getCollection, toObjectId } from "../../../config/Database";
 import { getParam, getQueryString } from "../../../utils/params";
 import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
@@ -530,6 +534,131 @@ export async function updateUserRole(req: Request, res: Response): Promise<void>
     successResponse(res, user, "User role updated successfully");
   } catch (error) {
     console.error("Update user role error:", error);
+    errorResponse(res, "Internal server error", 500);
+  }
+}
+
+export async function getPublicSellerProfile(req: Request, res: Response): Promise<void> {
+  try {
+    const id = getParam(req.params.id);
+    const oid = toObjectId(id);
+    if (!oid) {
+      errorResponse(res, "Invalid seller ID format", 400);
+      return;
+    }
+
+    const user = await getCollection<IUser>("users").findOne(
+      { _id: oid, isBanned: { $ne: true } },
+      {
+        projection: {
+          name: 1,
+          businessName: 1,
+          businessDescription: 1,
+          avatar: 1,
+          profileImage: 1,
+          address: 1,
+          isSellerApproved: 1,
+          sellerStatus: 1,
+          sellerApplicationStatus: 1,
+          createdAt: 1,
+        },
+      }
+    );
+
+    if (!user) {
+      notFoundResponse(res, "Seller profile not found");
+      return;
+    }
+
+    const listingsCol = getCollection<IListing>("listings");
+    const [activeListings, activeCount, completedOrders, reviewAgg, recentReviews, inquiryDocs] =
+      await Promise.all([
+        listingsCol
+          .find({ sellerId: oid, status: { $in: ["approved", "active"] } })
+          .sort({ createdAt: -1 })
+          .limit(24)
+          .toArray(),
+        listingsCol.countDocuments({
+          sellerId: oid,
+          status: { $in: ["approved", "active"] },
+        }),
+        getCollection<IOrder>("orders").countDocuments({
+          sellerId: oid,
+          status: "delivered",
+        }),
+        getCollection<IReview>("reviews")
+          .aggregate<{ avgRating: number; count: number }>([
+            { $match: { sellerId: oid } },
+            { $group: { _id: null, avgRating: { $avg: "$rating" }, count: { $sum: 1 } } },
+          ])
+          .toArray(),
+        getCollection<IReview>("reviews")
+          .find({ sellerId: oid })
+          .sort({ createdAt: -1 })
+          .limit(10)
+          .toArray(),
+        getCollection<IInquiry>("inquiries")
+          .find({ sellerId: oid }, { projection: { status: 1, createdAt: 1, repliedAt: 1 } })
+          .toArray(),
+      ]);
+
+    const answered = inquiryDocs.filter(
+      (i) => i.status === "answered" && i.repliedAt instanceof Date
+    );
+    const responseRate =
+      inquiryDocs.length > 0 ? Math.round((answered.length / inquiryDocs.length) * 100) : null;
+    const responseTimeHours =
+      answered.length > 0
+        ? Math.round(
+            (answered.reduce(
+              (sum, i) =>
+                sum + Math.max(0, (i.repliedAt!.getTime() - i.createdAt.getTime()) / (1000 * 60 * 60)),
+              0
+            ) /
+              answered.length) *
+              10
+          ) / 10
+        : null;
+
+    const isVerified = Boolean(
+      user.isSellerApproved ||
+        user.sellerStatus === "approved" ||
+        user.sellerApplicationStatus === "approved"
+    );
+
+    successResponse(
+      res,
+      {
+        seller: {
+          id: user._id.toString(),
+          name: user.name,
+          businessName: user.businessName ?? user.name,
+          businessDescription: user.businessDescription ?? "",
+          profileImage: user.profileImage ?? user.avatar ?? "",
+          location: user.address ?? "Bangladesh",
+          sellerStatus: user.sellerStatus ?? user.sellerApplicationStatus ?? "none",
+          isVerified,
+          memberSince: user.createdAt,
+        },
+        stats: {
+          isVerified,
+          averageRating:
+            reviewAgg[0] && reviewAgg[0].count > 0
+              ? Math.round(reviewAgg[0].avgRating * 10) / 10
+              : null,
+          reviewCount: reviewAgg[0]?.count ?? 0,
+          completedOrders,
+          activeListings: activeCount,
+          responseRate,
+          responseTimeHours,
+        },
+        listings: activeListings,
+        reviews: recentReviews,
+      },
+      "Seller profile fetched successfully"
+    );
+  } catch (error) {
+    console.error("Get public seller profile error:", error);
     errorResponse(res, "Internal server error", 500);
   }
 }

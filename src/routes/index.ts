@@ -11,6 +11,8 @@ import cart from "../modules/cart/routes";
 import ai from "../modules/ai/routes";
 import admin from "../modules/admin/routes";
 import testimonials from "../modules/testimonials/routes";
+import inquiries from "../modules/inquiries/routes";
+import reports from "../modules/reports/routes";
 
 const router = Router();
 
@@ -38,5 +40,7 @@ router.use("/cart", cart);
 router.use("/ai", ai);
 router.use("/admin", admin);
 router.use("/testimonials", testimonials);
+router.use("/inquiries", inquiries);
+router.use("/reports", reports);
 
 export default router;

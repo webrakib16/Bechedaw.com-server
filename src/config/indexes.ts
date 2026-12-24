@@ -94,5 +94,21 @@ export async function setupIndexes(): Promise<void> {
   ]);
   console.log("\u2713 testimonials indexes ready");
 
+  // 10. inquiries (product Q&A / buyer-seller communication)
+  await getCollection("inquiries").createIndexes([
+    { key: { listingId: 1, createdAt: -1 } },
+    { key: { sellerId: 1, status: 1 } },
+    { key: { buyerId: 1, listingId: 1, createdAt: -1 } },
+  ]);
+  console.log("\u2713 inquiries indexes ready");
+
+  // 11. reports (listing moderation reports)
+  await getCollection("reports").createIndexes([
+    { key: { listingId: 1, reporterId: 1, status: 1 } },
+    { key: { status: 1, createdAt: -1 } },
+    { key: { reporterId: 1, createdAt: -1 } },
+  ]);
+  console.log("\u2713 reports indexes ready");
+
   console.log("All MongoDB collections and indexes created successfully.");
 }

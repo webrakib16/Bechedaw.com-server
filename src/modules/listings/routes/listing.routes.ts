@@ -3,6 +3,7 @@ import {
   getListings,
   getFeaturedListings,
   getListing,
+  getListingInsights,
   createListing,
   updateListing,
   deleteListing,
@@ -27,7 +28,8 @@ router.get("/featured", getFeaturedListings);
 // Seller-specific route (MUST be before /:id)
 router.get("/seller/me", requireAuth, requireRole("seller", "admin"), getMyListings);
 
-// Single listing view requires authentication; public grids use GET /listings
+// Single listing view & insights require authentication; public grids use GET /listings
+router.get("/:id/insights", requireAuth, getListingInsights);
 router.get("/:id", requireAuth, getListing);
 
 // Create listing: approved sellers or admin only
