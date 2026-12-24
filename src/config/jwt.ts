@@ -3,8 +3,8 @@ import { env } from "./env";
 
 /**
  * Better Auth's JWT plugin signs tokens with:
- * - issuer/audience: the configured base URL (e.g. http://localhost:5000)
- * - public keys exposed as JWKS at {baseURL}/api/auth/jwks
+ * issuer/audience: the configured base URL (e.g. http://localhost:5000)
+ * public keys exposed as JWKS at {baseURL}/api/auth/jwks
  */
 const authIssuer = env.BETTER_AUTH_URL.replace(/\/+$/, "");
 const jwksUrl = new URL("/api/auth/jwks", authIssuer);
