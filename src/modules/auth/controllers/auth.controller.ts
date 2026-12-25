@@ -32,6 +32,7 @@ async function issueJwtFromCookies(
 /**
  * Login - Authenticates via Better Auth email/password and returns user + session info.
  */
+
 export async function login(req: Request, res: Response): Promise<void> {
   try {
     const result = loginSchema.safeParse(req.body);
@@ -78,20 +79,20 @@ export async function login(req: Request, res: Response): Promise<void> {
         token: jwtToken,
         user: dbUser
           ? {
-              id: dbUser._id?.toString(),
-              email: dbUser.email,
-              name: dbUser.name,
-              role: dbUser.role,
-              isSellerApproved: Boolean(dbUser.isSellerApproved),
-              sellerApplicationStatus: dbUser.sellerApplicationStatus ?? "none",
-              sellerStatus: dbUser.sellerStatus ?? dbUser.sellerApplicationStatus ?? "none",
-              isBanned: Boolean(dbUser.isBanned),
-              profileImage: dbUser.profileImage ?? dbUser.avatar ?? dbUser.image,
-              phone: dbUser.phone,
-              address: dbUser.address,
-              businessName: dbUser.businessName,
-              businessDescription: dbUser.businessDescription,
-            }
+            id: dbUser._id?.toString(),
+            email: dbUser.email,
+            name: dbUser.name,
+            role: dbUser.role,
+            isSellerApproved: Boolean(dbUser.isSellerApproved),
+            sellerApplicationStatus: dbUser.sellerApplicationStatus ?? "none",
+            sellerStatus: dbUser.sellerStatus ?? dbUser.sellerApplicationStatus ?? "none",
+            isBanned: Boolean(dbUser.isBanned),
+            profileImage: dbUser.profileImage ?? dbUser.avatar ?? dbUser.image,
+            phone: dbUser.phone,
+            address: dbUser.address,
+            businessName: dbUser.businessName,
+            businessDescription: dbUser.businessDescription,
+          }
           : payload.user,
       },
       "Login successful"
@@ -183,20 +184,20 @@ export async function register(req: Request, res: Response): Promise<void> {
         token: jwtToken,
         user: updatedUser
           ? {
-              id: updatedUser._id?.toString(),
-              email: updatedUser.email,
-              name: updatedUser.name,
-              role: updatedUser.role,
-              isSellerApproved: Boolean(updatedUser.isSellerApproved),
-              sellerApplicationStatus: updatedUser.sellerApplicationStatus,
-              sellerStatus: updatedUser.sellerStatus,
-              isBanned: Boolean(updatedUser.isBanned),
-              profileImage: updatedUser.profileImage ?? updatedUser.avatar ?? updatedUser.image,
-              phone: updatedUser.phone,
-              address: updatedUser.address,
-              businessName: updatedUser.businessName,
-              businessDescription: updatedUser.businessDescription,
-            }
+            id: updatedUser._id?.toString(),
+            email: updatedUser.email,
+            name: updatedUser.name,
+            role: updatedUser.role,
+            isSellerApproved: Boolean(updatedUser.isSellerApproved),
+            sellerApplicationStatus: updatedUser.sellerApplicationStatus,
+            sellerStatus: updatedUser.sellerStatus,
+            isBanned: Boolean(updatedUser.isBanned),
+            profileImage: updatedUser.profileImage ?? updatedUser.avatar ?? updatedUser.image,
+            phone: updatedUser.phone,
+            address: updatedUser.address,
+            businessName: updatedUser.businessName,
+            businessDescription: updatedUser.businessDescription,
+          }
           : payload.user,
       },
       isSellerSignup
