@@ -17,7 +17,7 @@ export interface AuthUser {
 }
 
 declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
+  // eslint-disable-next-line @typescript-eslint/no-namespace. Below line is to allow user to be added to reques
   namespace Express {
     interface Request {
       user?: AuthUser;

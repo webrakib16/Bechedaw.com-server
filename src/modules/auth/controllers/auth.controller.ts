@@ -107,6 +107,7 @@ export async function login(req: Request, res: Response): Promise<void> {
  * Register - Creates a user via Better Auth (real password hashing + session).
  * Supports role selection: "user" (active immediately) or "seller" (pending admin approval).
  */
+
 export async function register(req: Request, res: Response): Promise<void> {
   try {
     const result = registerSchema.safeParse(req.body);
