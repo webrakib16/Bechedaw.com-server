@@ -16,6 +16,7 @@ import {
   successResponse,
 } from "../../../utils/apiResponse";
 
+/* Type to populate cart listings */
 type PopulatedCartListing = Omit<IListing, "categoryId" | "sellerId"> & {
   _id: ObjectId;
   categoryId: Partial<ICategory> | ObjectId;
@@ -44,27 +45,27 @@ async function populateCartListings(
   const [categories, sellers] = await Promise.all([
     categoryIds.length > 0
       ? categoriesCollection
-          .find(
-            { _id: { $in: categoryIds } },
-            { projection: { name: 1, slug: 1 } }
-          )
-          .toArray()
+        .find(
+          { _id: { $in: categoryIds } },
+          { projection: { name: 1, slug: 1 } }
+        )
+        .toArray()
       : [],
     sellerIds.length > 0
       ? usersCollection
-          .find(
-            { _id: { $in: sellerIds } },
-            {
-              projection: {
-                name: 1,
-                profileImage: 1,
-                avatar: 1,
-                businessName: 1,
-                businessDescription: 1,
-              },
-            }
-          )
-          .toArray()
+        .find(
+          { _id: { $in: sellerIds } },
+          {
+            projection: {
+              name: 1,
+              profileImage: 1,
+              avatar: 1,
+              businessName: 1,
+              businessDescription: 1,
+            },
+          }
+        )
+        .toArray()
       : [],
   ]);
 

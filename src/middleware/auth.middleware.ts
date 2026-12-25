@@ -71,7 +71,7 @@ function getBearerToken(req: Request): string | null {
 
 /**
  * Verify the Bearer JWT against the Better Auth JWKS endpoint and build
- * the request user from its claims.
+ * the request user from its claims.(JWT)
  */
 async function resolveUserFromToken(req: Request): Promise<AuthUser | null> {
   const token = getBearerToken(req);
