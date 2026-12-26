@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { handleStripeWebhook } from "../modules/payments/controllers/Payment.controller";
+import { handleStripeWebhook } from "../modules/payments/controllers/Payment.controller.js";
 
 const router = Router();
 

@@ -3,12 +3,12 @@ import {
   getAdminAnalytics,
   getSellerAnalytics,
   getUserAnalytics,
-} from "../Controllers/admin.controller";
+} from "../Controllers/admin.controller.js";
 import {
   requireAuth,
   requireRole,
   requireSellerApproved,
-} from "../../../middleware/auth.middleware";
+} from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

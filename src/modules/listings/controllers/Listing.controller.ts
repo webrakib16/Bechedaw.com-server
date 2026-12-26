@@ -1,21 +1,21 @@
 import { Request, Response } from "express";
 import { ObjectId, type Filter, type Sort, type WithId } from "mongodb";
 import { z } from "zod";
-import { listingCreateSchema, listingUpdateSchema, idParamSchema } from "../validation/listing.validation";
-import type { IListing } from "../Models/Listing";
-import type { ICategory } from "../../categories/Models/Category";
-import type { IUser } from "../../users/Models/User";
-import type { IOrder } from "../../orders/Models/Order";
-import type { IReview } from "../../reviews/Models/Review";
-import type { IInquiry } from "../../inquiries/Models/Inquiry";
-import type { IFavorite } from "../../favorites/Models/Favorite";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam, getQueryString } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+import { listingCreateSchema, listingUpdateSchema, idParamSchema } from "../validation/listing.validation.js";
+import type { IListing } from "../Models/Listing.js";
+import type { ICategory } from "../../categories/Models/Category.js";
+import type { IUser } from "../../users/Models/User.js";
+import type { IOrder } from "../../orders/Models/Order.js";
+import type { IReview } from "../../reviews/Models/Review.js";
+import type { IInquiry } from "../../inquiries/Models/Inquiry.js";
+import type { IFavorite } from "../../favorites/Models/Favorite.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam, getQueryString } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
 import {
   createNotification,
   createNotificationsForRecipients,
-} from "../../notifications/services/Notification.service";
+} from "../../notifications/services/Notification.service.js";
 
 const MAX_FEATURED_PER_SELLER = 3;
 

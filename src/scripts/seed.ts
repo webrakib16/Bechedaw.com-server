@@ -1,24 +1,24 @@
 import "dotenv/config";
 import { ObjectId } from "mongodb";
-import { connectDB, disconnectDB, getCollection } from "../config/Database";
-import { setupIndexes } from "../config/indexes";
-import { getAuthForRoute } from "../config/auth";
-import type { IUser, SellerStatus, UserRole } from "../modules/users/Models/User";
-import type { ISellerApplication } from "../modules/users/Models/SellerApplication";
-import type { ICategory } from "../modules/categories/Models/Category";
-import type { IListing } from "../modules/listings/Models/Listing";
+import { connectDB, disconnectDB, getCollection } from "../config/Database.js";
+import { setupIndexes } from "../config/indexes.js";
+import { getAuthForRoute } from "../config/auth.js";
+import type { IUser, SellerStatus, UserRole } from "../modules/users/Models/User.js";
+import type { ISellerApplication } from "../modules/users/Models/SellerApplication.js";
+import type { ICategory } from "../modules/categories/Models/Category.js";
+import type { IListing } from "../modules/listings/Models/Listing.js";
 import type {
   IOrder,
   OrderPaymentStatus,
   OrderStatus,
-} from "../modules/orders/Models/Order";
-import type { IPayment, PaymentStatus } from "../modules/payments/Models/Payment";
-import type { IReview } from "../modules/reviews/Models/Review";
-import type { IFavorite } from "../modules/favorites/Models/Favorite";
-import type { ITestimonial } from "../modules/testimonials/Models/Testimonial";
-import type { IInquiry } from "../modules/inquiries/Models/Inquiry";
-import { listingImageOverrides } from "./seedListingImages";
-import { buildSeedListingDetails } from "./seedListingDetails";
+} from "../modules/orders/Models/Order.js";
+import type { IPayment, PaymentStatus } from "../modules/payments/Models/Payment.js";
+import type { IReview } from "../modules/reviews/Models/Review.js";
+import type { IFavorite } from "../modules/favorites/Models/Favorite.js";
+import type { ITestimonial } from "../modules/testimonials/Models/Testimonial.js";
+import type { IInquiry } from "../modules/inquiries/Models/Inquiry.js";
+import { listingImageOverrides } from "./seedListingImages.js";
+import { buildSeedListingDetails } from "./seedListingDetails.js";
 
 /**
  * Idempotent demo seed for Bechedaw.com.

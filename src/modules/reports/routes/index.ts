@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { createReport, getReports, updateReport } from "../controllers/Report.controller";
-import { requireAuth, requireRole } from "../../../middleware/auth.middleware";
+import { createReport, getReports, updateReport } from "../controllers/Report.controller.js";
+import { requireAuth, requireRole } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

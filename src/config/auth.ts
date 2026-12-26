@@ -2,8 +2,8 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
 import type { Db } from "mongodb";
-import { connectDB, getDb } from "./Database";
-import { env } from "./env";
+import { connectDB, getDb } from "./Database.js";
+import { env } from "./env.js";
 
 /**
  * Build a Better Auth instance bound to the given database.

@@ -4,8 +4,8 @@ import {
   addToCart,
   removeFromCart,
   clearCart,
-} from "../Controllers/Cart.controller";
-import { requireAuth } from "../../../middleware/auth.middleware";
+} from "../Controllers/Cart.controller.js";
+import { requireAuth } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

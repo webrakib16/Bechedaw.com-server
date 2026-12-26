@@ -1,1 +1,1 @@
-export { default } from "./notification.routes";
+export { default } from "./notification.routes.js";

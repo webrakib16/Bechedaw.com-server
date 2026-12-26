@@ -7,17 +7,17 @@ import {
   banUserSchema,
   updateRoleSchema,
   idParamSchema,
-} from "../validation/user.validation";
-import type { IUser } from "../Models/User";
-import type { ISellerApplication } from "../Models/SellerApplication";
-import type { IListing } from "../../listings/Models/Listing";
-import type { IOrder } from "../../orders/Models/Order";
-import type { IReview } from "../../reviews/Models/Review";
-import type { IInquiry } from "../../inquiries/Models/Inquiry";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam, getQueryString } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
-import { createNotification } from "../../notifications/services/Notification.service";
+} from "../validation/user.validation.js";
+import type { IUser } from "../Models/User.js";
+import type { ISellerApplication } from "../Models/SellerApplication.js";
+import type { IListing } from "../../listings/Models/Listing.js";
+import type { IOrder } from "../../orders/Models/Order.js";
+import type { IReview } from "../../reviews/Models/Review.js";
+import type { IInquiry } from "../../inquiries/Models/Inquiry.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam, getQueryString } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
+import { createNotification } from "../../notifications/services/Notification.service.js";
 
 const USER_SORT_FIELDS = new Set(["createdAt", "name", "email", "role"]);
 

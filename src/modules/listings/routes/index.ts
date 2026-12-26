@@ -1,1 +1,1 @@
-export { default } from "./listing.routes";
+export { default } from "./listing.routes.js";

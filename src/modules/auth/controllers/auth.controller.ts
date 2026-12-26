@@ -1,9 +1,9 @@
 import { Request, Response } from "express";
-import { loginSchema, registerSchema } from "../validation/auth.validation";
-import type { IUser } from "../../users/Models/User";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getAuthForRoute } from "../../../config/auth";
-import { errorResponse, successResponse } from "../../../utils/apiResponse";
+import { loginSchema, registerSchema } from "../validation/auth.validation.js";
+import type { IUser } from "../../users/Models/User.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getAuthForRoute } from "../../../config/auth.js";
+import { errorResponse, successResponse } from "../../../utils/apiResponse.js";
 
 /**
  * Exchange Better Auth session cookies from a signIn/signUp response
@@ -216,4 +216,4 @@ export async function register(req: Request, res: Response): Promise<void> {
  * Re-export seller application submission from users controller
  * so legacy POST /api/auth/seller-application continues to work safely.
  */
-export { submitSellerApplication } from "../../users/controllers/User.controller";
+export { submitSellerApplication } from "../../users/controllers/User.controller.js";

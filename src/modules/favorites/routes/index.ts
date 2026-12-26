@@ -1,1 +1,1 @@
-export { default } from "./favorite.routes";
+export { default } from "./favorite.routes.js";

@@ -12,8 +12,8 @@ import {
   banOrUnbanUser,
   promoteToSeller,
   updateUserRole,
-} from "../controllers/User.controller";
-import { requireAuth, requireRole } from "../../../middleware/auth.middleware";
+} from "../controllers/User.controller.js";
+import { requireAuth, requireRole } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

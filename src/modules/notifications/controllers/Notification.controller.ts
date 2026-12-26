@@ -1,12 +1,12 @@
 import type { Request, Response } from "express";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam, getQueryString } from "../../../utils/params";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam, getQueryString } from "../../../utils/params.js";
 import {
   errorResponse,
   notFoundResponse,
   successResponse,
-} from "../../../utils/apiResponse";
-import type { INotification } from "../Models/Notification";
+} from "../../../utils/apiResponse.js";
+import type { INotification } from "../Models/Notification.js";
 
 export async function getMyNotifications(req: Request, res: Response): Promise<void> {
   try {

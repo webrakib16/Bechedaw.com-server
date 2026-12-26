@@ -6,8 +6,8 @@ import {
   shipOrder,
   deliverOrder,
   cancelOrder,
-} from "../controllers/Order.controller";
-import { requireAuth } from "../../../middleware/auth.middleware";
+} from "../controllers/Order.controller.js";
+import { requireAuth } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

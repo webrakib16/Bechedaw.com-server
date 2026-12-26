@@ -1,1 +1,1 @@
-export { default } from "./review.routes";
+export { default } from "./review.routes.js";

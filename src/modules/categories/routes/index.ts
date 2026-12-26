@@ -1,1 +1,1 @@
-export { default } from "./category.routes";
+export { default } from "./category.routes.js";

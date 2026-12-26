@@ -4,8 +4,8 @@ import {
   createTestimonial,
   moderateTestimonial,
   deleteTestimonial,
-} from "../controllers/testimonial.controller";
-import { optionalAuth, requireAuth, requireRole } from "../../../middleware/auth.middleware";
+} from "../controllers/testimonial.controller.js";
+import { optionalAuth, requireAuth, requireRole } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

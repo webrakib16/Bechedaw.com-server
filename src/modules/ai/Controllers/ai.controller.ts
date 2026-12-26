@@ -1,11 +1,11 @@
 import { Request, Response } from "express";
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import { chatMessageSchema } from "../validation/ai.validation";
-import type { IListing } from "../../listings/Models/Listing";
-import type { ICategory } from "../../categories/Models/Category";
-import { getCollection } from "../../../config/Database";
-import { env } from "../../../config/env";
-import { errorResponse, successResponse } from "../../../utils/apiResponse";
+import { chatMessageSchema } from "../validation/ai.validation.js";
+import type { IListing } from "../../listings/Models/Listing.js";
+import type { ICategory } from "../../categories/Models/Category.js";
+import { getCollection } from "../../../config/Database.js";
+import { env } from "../../../config/env.js";
+import { errorResponse, successResponse } from "../../../utils/apiResponse.js";
 
 const SYSTEM_INSTRUCTION = `You are "Bechedaw Assistant", the official AI shopping assistant for Bechedaw.com — a trusted community marketplace for buying and selling pre-owned goods in Bangladesh.
 

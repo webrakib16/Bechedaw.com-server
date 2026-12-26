@@ -1,12 +1,12 @@
 import type { Request, Response } from "express";
 import { ObjectId, type Filter } from "mongodb";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam, getQueryString } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
-import type { IListing } from "../../listings/Models/Listing";
-import type { IUser } from "../../users/Models/User";
-import type { IReport, ReportStatus } from "../Models/Report";
-import { createReportSchema, updateReportSchema } from "../validation/report.validation";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam, getQueryString } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
+import type { IListing } from "../../listings/Models/Listing.js";
+import type { IUser } from "../../users/Models/User.js";
+import type { IReport, ReportStatus } from "../Models/Report.js";
+import { createReportSchema, updateReportSchema } from "../validation/report.validation.js";
 
 const VALID_STATUSES: ReportStatus[] = ["pending", "reviewed", "resolved", "dismissed"];
 

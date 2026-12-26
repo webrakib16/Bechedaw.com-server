@@ -1,11 +1,11 @@
 import { Request, Response } from "express";
 import type { Filter } from "mongodb";
-import { categoryCreateSchema, categoryUpdateSchema, idParamSchema } from "../validation/category.validation";
-import type { ICategory } from "../Models/Category";
-import type { IListing } from "../../listings/Models/Listing";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam, getQueryString } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+import { categoryCreateSchema, categoryUpdateSchema, idParamSchema } from "../validation/category.validation.js";
+import type { ICategory } from "../Models/Category.js";
+import type { IListing } from "../../listings/Models/Listing.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam, getQueryString } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
 
 const CATEGORY_SORT_FIELDS = new Set(["sortOrder", "name", "createdAt"]);
 

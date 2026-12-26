@@ -1,12 +1,12 @@
 import { Request, Response } from "express";
 import { ObjectId, type WithId } from "mongodb";
-import { reviewCreateSchema, idParamSchema } from "../validation/review.validation";
-import type { IReview } from "../Models/Review";
-import type { IUser } from "../../users/Models/User";
-import type { IOrder } from "../../orders/Models/Order";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam, getQueryString } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+import { reviewCreateSchema, idParamSchema } from "../validation/review.validation.js";
+import type { IReview } from "../Models/Review.js";
+import type { IUser } from "../../users/Models/User.js";
+import type { IOrder } from "../../orders/Models/Order.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam, getQueryString } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
 
 async function populateReview(review: WithId<IReview>) {
   const usersCollection = getCollection<IUser>("users");

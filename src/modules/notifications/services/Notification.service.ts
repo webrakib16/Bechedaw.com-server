@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
-import { getCollection, toObjectId } from "../../../config/Database";
-import type { INotification, NotificationType } from "../Models/Notification";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import type { INotification, NotificationType } from "../Models/Notification.js";
 
 export type CreateNotificationInput = {
   recipientId: ObjectId | string;

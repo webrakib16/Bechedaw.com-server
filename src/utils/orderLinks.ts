@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
-import { getCollection } from "../config/Database";
-import type { IUser } from "../modules/users/Models/User";
+import { getCollection } from "../config/Database.js";
+import type { IUser } from "../modules/users/Models/User.js";
 
 /**
  * Pick the correct dashboard order-detail route for a recipient, since sellers

@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { connectDB, disconnectDB } from "../config/Database";
+import { connectDB, disconnectDB } from "../config/Database.js";
 
 async function testConnection() {
   try {

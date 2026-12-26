@@ -1,8 +1,8 @@
 import { Request, Response, NextFunction } from "express";
-import { verifyJwtToken } from "../config/jwt";
-import { getCollection, toObjectId } from "../config/Database";
-import type { IUser } from "../modules/users/Models/User";
-import { errorResponse } from "../utils/apiResponse";
+import { verifyJwtToken } from "../config/jwt.js";
+import { getCollection, toObjectId } from "../config/Database.js";
+import type { IUser } from "../modules/users/Models/User.js";
+import { errorResponse } from "../utils/apiResponse.js";
 
 export type UserRole = IUser["role"];
 

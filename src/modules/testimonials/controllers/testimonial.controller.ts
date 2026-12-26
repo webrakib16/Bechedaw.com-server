@@ -1,9 +1,9 @@
 import { Request, Response } from "express";
 import { z } from "zod";
-import type { ITestimonial } from "../Models/Testimonial";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam, getQueryString } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+import type { ITestimonial } from "../Models/Testimonial.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam, getQueryString } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
 
 const createTestimonialSchema = z.object({
   content: z.string().min(10).max(600),

@@ -3,8 +3,8 @@ import {
   createInquiry,
   getListingInquiries,
   replyToInquiry,
-} from "../controllers/Inquiry.controller";
-import { requireAuth } from "../../../middleware/auth.middleware";
+} from "../controllers/Inquiry.controller.js";
+import { requireAuth } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

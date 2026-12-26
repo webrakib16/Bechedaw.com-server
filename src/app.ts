@@ -7,11 +7,11 @@ import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import { toNodeHandler } from "better-auth/node";
 import { connectDB, disconnectDB, validateEnv } from "./config/index.js";
-import { env } from "./config/env";
-import { getAuthForRoute } from "./config/auth";
-import rootRouter from "./routes";
-import webhookRouter from "./routes/webhooks";
-import { errorHandler } from "./middleware/error.middleware";
+import { env } from "./config/env.js";
+import { getAuthForRoute } from "./config/auth.js";
+import rootRouter from "./routes/index.js";
+import webhookRouter from "./routes/webhooks.js";
+import { errorHandler } from "./middleware/error.middleware.js";
 
 const app: Application = express();
 

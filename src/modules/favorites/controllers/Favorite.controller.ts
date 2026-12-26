@@ -1,13 +1,13 @@
 import { Request, Response } from "express";
 import { ObjectId } from "mongodb";
-import { toggleFavoriteSchema } from "../validation/favorite.validation";
-import type { IFavorite } from "../Models/Favorite";
-import type { IListing } from "../../listings/Models/Listing";
-import type { ICategory } from "../../categories/Models/Category";
-import type { IUser } from "../../users/Models/User";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getQueryString } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+import { toggleFavoriteSchema } from "../validation/favorite.validation.js";
+import type { IFavorite } from "../Models/Favorite.js";
+import type { IListing } from "../../listings/Models/Listing.js";
+import type { ICategory } from "../../categories/Models/Category.js";
+import type { IUser } from "../../users/Models/User.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getQueryString } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
 
 export async function toggleFavorite(req: Request, res: Response): Promise<void> {
   try {

@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { startServer, stopServer } from "./app";
+import { startServer, stopServer } from "./app.js";
 
 startServer().catch((err) => {
   console.error("Failed to start server:", err);

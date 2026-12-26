@@ -1,6 +1,6 @@
 import "dotenv/config";
-import { connectDB, disconnectDB } from "../config/Database";
-import { setupIndexes } from "../config/indexes";
+import { connectDB, disconnectDB } from "../config/Database.js";
+import { setupIndexes } from "../config/indexes.js";
 
 async function setupDatabase() {
   await connectDB();

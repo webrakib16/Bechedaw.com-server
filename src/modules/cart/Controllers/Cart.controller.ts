@@ -3,18 +3,18 @@ import { ObjectId, type WithId } from "mongodb";
 import {
   addToCartSchema,
   cartListingParamSchema,
-} from "../validation/cart.validation";
-import type { ICartItem } from "../Models/CartItem";
-import type { IListing } from "../../listings/Models/Listing";
-import type { ICategory } from "../../categories/Models/Category";
-import type { IUser } from "../../users/Models/User";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam } from "../../../utils/params";
+} from "../validation/cart.validation.js";
+import type { ICartItem } from "../Models/CartItem.js";
+import type { IListing } from "../../listings/Models/Listing.js";
+import type { ICategory } from "../../categories/Models/Category.js";
+import type { IUser } from "../../users/Models/User.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam } from "../../../utils/params.js";
 import {
   errorResponse,
   notFoundResponse,
   successResponse,
-} from "../../../utils/apiResponse";
+} from "../../../utils/apiResponse.js";
 
 /* Type to populate cart listings */
 type PopulatedCartListing = Omit<IListing, "categoryId" | "sellerId"> & {

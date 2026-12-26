@@ -1,19 +1,19 @@
 import { Router } from "express";
-import auth from "../modules/auth/routes";
-import users from "../modules/users/routes";
-import categories from "../modules/categories/routes";
-import listings from "../modules/listings/routes";
-import orders from "../modules/orders/routes";
-import payments from "../modules/payments/routes";
-import reviews from "../modules/reviews/routes";
-import favorites from "../modules/favorites/routes";
-import cart from "../modules/cart/routes";
-import ai from "../modules/ai/routes";
-import admin from "../modules/admin/routes";
-import testimonials from "../modules/testimonials/routes";
-import inquiries from "../modules/inquiries/routes";
-import reports from "../modules/reports/routes";
-import notifications from "../modules/notifications/routes";
+import auth from "../modules/auth/routes/index.js";
+import users from "../modules/users/routes/index.js";
+import categories from "../modules/categories/routes/index.js";
+import listings from "../modules/listings/routes/index.js";
+import orders from "../modules/orders/routes/index.js";
+import payments from "../modules/payments/routes/index.js";
+import reviews from "../modules/reviews/routes/index.js";
+import favorites from "../modules/favorites/routes/index.js";
+import cart from "../modules/cart/routes/index.js";
+import ai from "../modules/ai/routes/index.js";
+import admin from "../modules/admin/routes/index.js";
+import testimonials from "../modules/testimonials/routes/index.js";
+import inquiries from "../modules/inquiries/routes/index.js";
+import reports from "../modules/reports/routes/index.js";
+import notifications from "../modules/notifications/routes/index.js";
 
 const router = Router();
 

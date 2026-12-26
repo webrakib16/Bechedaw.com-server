@@ -12,13 +12,13 @@ import {
   rejectListing,
   toggleFeatureListing,
   promoteListing,
-} from "../controllers/Listing.controller";
+} from "../controllers/Listing.controller.js";
 import {
   optionalAuth,
   requireAuth,
   requireRole,
   requireSellerApproved,
-} from "../../../middleware/auth.middleware";
+} from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

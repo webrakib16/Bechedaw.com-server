@@ -1,1 +1,1 @@
-export type { IUser, UserRole, SellerStatus } from "../../users/Models/User";
+export type { IUser, UserRole, SellerStatus } from "../../users/Models/User.js";

@@ -1,7 +1,7 @@
 import type {
   IListingDelivery,
   ListingConditionGrade,
-} from "../modules/listings/Models/Listing";
+} from "../modules/listings/Models/Listing.js";
 
 type SeedListingRef = {
   key: string;

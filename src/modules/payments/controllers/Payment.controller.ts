@@ -5,16 +5,16 @@ import {
   createCheckoutSessionSchema,
   idParamSchema,
   verifySessionSchema,
-} from "../validation/payment.validation";
-import type { IPayment } from "../Models/Payment";
-import type { IOrder } from "../../orders/Models/Order";
-import type { IListing } from "../../listings/Models/Listing";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { env } from "../../../config/env";
-import { getParam, getQueryString } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
-import { createNotification } from "../../notifications/services/Notification.service";
-import { getOrderLinkForUser } from "../../../utils/orderLinks";
+} from "../validation/payment.validation.js";
+import type { IPayment } from "../Models/Payment.js";
+import type { IOrder } from "../../orders/Models/Order.js";
+import type { IListing } from "../../listings/Models/Listing.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { env } from "../../../config/env.js";
+import { getParam, getQueryString } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
+import { createNotification } from "../../notifications/services/Notification.service.js";
+import { getOrderLinkForUser } from "../../../utils/orderLinks.js";
 
 function getStripeClient(): Stripe | null {
   if (!env.STRIPE_SECRET_KEY) return null;

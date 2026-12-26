@@ -5,8 +5,8 @@ import {
   verifyCheckoutSession,
   getPayments,
   getPayment,
-} from "../controllers/Payment.controller";
-import { requireAuth } from "../../../middleware/auth.middleware";
+} from "../controllers/Payment.controller.js";
+import { requireAuth } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

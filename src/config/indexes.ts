@@ -1,4 +1,4 @@
-import { getCollection } from "./Database";
+import { getCollection } from "./Database.js";
 
 /**
  * Create the MongoDB indexes required by the marketplace collections.

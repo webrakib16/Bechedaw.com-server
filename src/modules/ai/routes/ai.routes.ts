@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { chatWithAssistant } from "../Controllers/ai.controller";
-import { optionalAuth } from "../../../middleware/auth.middleware";
+import { chatWithAssistant } from "../Controllers/ai.controller.js";
+import { optionalAuth } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

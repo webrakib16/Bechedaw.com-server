@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
-import { env } from "./env";
+import { env } from "./env.js";
 
 /**
  * Better Auth's JWT plugin signs tokens with:

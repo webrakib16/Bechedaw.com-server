@@ -5,8 +5,8 @@ import {
   createCategory,
   updateCategory,
   deleteCategory,
-} from "../controllers/Category.controller";
-import { requireAuth, requireRole } from "../../../middleware/auth.middleware";
+} from "../controllers/Category.controller.js";
+import { requireAuth, requireRole } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

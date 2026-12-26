@@ -1,5 +1,5 @@
 import { MongoClient, Db, ObjectId, Document, Collection, IndexDescription } from "mongodb";
-import { env } from "./env";
+import { env } from "./env.js";
 
 let cachedClient: MongoClient | null = null;
 let cachedDb: Db | null = null;

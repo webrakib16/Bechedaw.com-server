@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { errorResponse, successResponse } from "../../../utils/apiResponse";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { errorResponse, successResponse } from "../../../utils/apiResponse.js";
 
 /**
  * Helper: date threshold for last 12 months.

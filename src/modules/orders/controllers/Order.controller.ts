@@ -1,15 +1,15 @@
 import { Request, Response } from "express";
 import { ObjectId, type Filter, type WithId } from "mongodb";
-import { orderCreateSchema, idParamSchema } from "../validation/order.validation";
-import type { IOrder } from "../Models/Order";
-import type { IListing } from "../../listings/Models/Listing";
-import type { IPayment } from "../../payments/Models/Payment";
-import type { IUser } from "../../users/Models/User";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam, getQueryString } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
-import { createNotification } from "../../notifications/services/Notification.service";
-import { getOrderLinkForUser } from "../../../utils/orderLinks";
+import { orderCreateSchema, idParamSchema } from "../validation/order.validation.js";
+import type { IOrder } from "../Models/Order.js";
+import type { IListing } from "../../listings/Models/Listing.js";
+import type { IPayment } from "../../payments/Models/Payment.js";
+import type { IUser } from "../../users/Models/User.js";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam, getQueryString } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
+import { createNotification } from "../../notifications/services/Notification.service.js";
+import { getOrderLinkForUser } from "../../../utils/orderLinks.js";
 
 type ListingRef = Pick<IListing, "_id" | "title" | "images" | "price" | "description" | "status">;
 type UserRef = Pick<IUser, "_id" | "name" | "avatar" | "profileImage" | "email" | "phone">;

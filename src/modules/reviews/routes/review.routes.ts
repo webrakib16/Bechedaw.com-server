@@ -5,8 +5,8 @@ import {
   getMyReviews,
   getListingReviews,
   deleteReview,
-} from "../controllers/Review.controller";
-import { requireAuth, requireRole } from "../../../middleware/auth.middleware";
+} from "../controllers/Review.controller.js";
+import { requireAuth, requireRole } from "../../../middleware/auth.middleware.js";
 
 const router = Router();
 

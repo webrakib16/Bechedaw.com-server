@@ -1,12 +1,12 @@
 import type { Request, Response } from "express";
 import type { Filter } from "mongodb";
-import { getCollection, toObjectId } from "../../../config/Database";
-import { getParam } from "../../../utils/params";
-import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
-import type { IListing } from "../../listings/Models/Listing";
-import type { IUser } from "../../users/Models/User";
-import type { IInquiry } from "../Models/Inquiry";
-import { createInquirySchema, replyInquirySchema } from "../validation/inquiry.validation";
+import { getCollection, toObjectId } from "../../../config/Database.js";
+import { getParam } from "../../../utils/params.js";
+import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse.js";
+import type { IListing } from "../../listings/Models/Listing.js";
+import type { IUser } from "../../users/Models/User.js";
+import type { IInquiry } from "../Models/Inquiry.js";
+import { createInquirySchema, replyInquirySchema } from "../validation/inquiry.validation.js";
 
 export async function createInquiry(req: Request, res: Response): Promise<void> {
   try {

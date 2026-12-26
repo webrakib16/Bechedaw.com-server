@@ -1,1 +1,1 @@
-export { default } from "./testimonial.routes";
+export { default } from "./testimonial.routes.js";
