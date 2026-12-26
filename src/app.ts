@@ -1,10 +1,10 @@
-import express, { Application, Request, Response } from "express";
+import express, { Application, NextFunction, Request, RequestHandler, Response } from "express";
 import cors from "cors";
-import { default as helmet } from "helmet";
+import helmetPkg from "helmet";
 import morgan from "morgan";
 import compression from "compression";
 import cookieParser from "cookie-parser";
-import { default as rateLimit } from "express-rate-limit";
+import rateLimitPkg from "express-rate-limit";
 import { toNodeHandler } from "better-auth/node";
 import { connectDB, disconnectDB, validateEnv } from "./config/index.js";
 import { env } from "./config/env.js";
@@ -13,7 +13,23 @@ import rootRouter from "./routes/index.js";
 import webhookRouter from "./routes/webhooks.js";
 import { errorHandler } from "./middleware/error.middleware.js";
 
+// Handle ESM/CJS default-export interop safely across TypeScript 5.9 NodeNext & Vercel
+const helmet = (
+  typeof helmetPkg === "function"
+    ? helmetPkg
+    : (helmetPkg as unknown as { default: (...args: unknown[]) => RequestHandler }).default
+) as unknown as (options?: Record<string, unknown>) => RequestHandler;
+
+const rateLimit = (
+  typeof rateLimitPkg === "function"
+    ? rateLimitPkg
+    : (rateLimitPkg as unknown as { default: (...args: unknown[]) => RequestHandler }).default
+) as unknown as (options?: Record<string, unknown>) => RequestHandler;
+
 const app: Application = express();
+
+// Trust Vercel / reverse-proxy headers (required for express-rate-limit & secure cookies)
+app.set("trust proxy", 1);
 
 // Security headers
 app.use(
@@ -59,6 +75,26 @@ const limiter = rateLimit({
 });
 
 app.use("/api", limiter);
+
+// Ensure MongoDB is connected on serverless platforms (e.g. Vercel) where startServer() is not invoked
+app.use("/api", async (req: Request, res: Response, next: NextFunction) => {
+  if (req.path === "/health") {
+    next();
+    return;
+  }
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    console.error("Database connection error:", error);
+    res.status(503).json({
+      success: false,
+      message: "Database unavailable",
+      data: null,
+      error: "Database connection failed",
+    });
+  }
+});
 
 // API routes
 app.use("/api", rootRouter);
