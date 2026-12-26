@@ -110,5 +110,12 @@ export async function setupIndexes(): Promise<void> {
   ]);
   console.log("\u2713 reports indexes ready");
 
+  // 12. notifications (in-app notification center)
+  await getCollection("notifications").createIndexes([
+    { key: { recipientId: 1, createdAt: -1 } },
+    { key: { recipientId: 1, isRead: 1 } },
+  ]);
+  console.log("\u2713 notifications indexes ready");
+
   console.log("All MongoDB collections and indexes created successfully.");
 }

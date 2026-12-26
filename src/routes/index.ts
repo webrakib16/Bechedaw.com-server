@@ -13,6 +13,7 @@ import admin from "../modules/admin/routes";
 import testimonials from "../modules/testimonials/routes";
 import inquiries from "../modules/inquiries/routes";
 import reports from "../modules/reports/routes";
+import notifications from "../modules/notifications/routes";
 
 const router = Router();
 
@@ -42,5 +43,6 @@ router.use("/admin", admin);
 router.use("/testimonials", testimonials);
 router.use("/inquiries", inquiries);
 router.use("/reports", reports);
+router.use("/notifications", notifications);
 
 export default router;

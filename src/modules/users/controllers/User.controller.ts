@@ -17,6 +17,7 @@ import type { IInquiry } from "../../inquiries/Models/Inquiry";
 import { getCollection, toObjectId } from "../../../config/Database";
 import { getParam, getQueryString } from "../../../utils/params";
 import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+import { createNotification } from "../../notifications/services/Notification.service";
 
 const USER_SORT_FIELDS = new Set(["createdAt", "name", "email", "role"]);
 
@@ -366,6 +367,15 @@ export async function approveSeller(req: Request, res: Response): Promise<void> 
       }
     );
 
+    await createNotification({
+      recipientId: oid,
+      type: "seller-approved",
+      title: "Seller application approved",
+      message:
+        "Your seller application was approved. You can now create listings and access your seller dashboard.",
+      link: "/dashboard/seller",
+    });
+
     successResponse(res, user, "Seller approved successfully");
   } catch (error) {
     console.error("Approve seller error:", error);
@@ -394,10 +404,26 @@ export async function rejectSeller(req: Request, res: Response): Promise<void> {
     const now = new Date();
     const adminOid = toObjectId(req.user?.id) ?? undefined;
     const users = getCollection<IUser>("users");
+
+    const target = await users.findOne(
+      { _id: oid },
+      { projection: { role: 1 } }
+    );
+    if (!target) {
+      notFoundResponse(res, "User not found");
+      return;
+    }
+    if (target.role === "admin") {
+      errorResponse(res, "Admin accounts cannot be rejected as sellers", 400);
+      return;
+    }
+
     const user = await users.findOneAndUpdate(
       { _id: oid },
       {
         $set: {
+          // Rejected applicants remain regular users and can re-apply later.
+          role: "user",
           sellerApplicationStatus: "rejected",
           sellerStatus: "rejected",
           isSellerApproved: false,
@@ -426,6 +452,17 @@ export async function rejectSeller(req: Request, res: Response): Promise<void> {
         },
       }
     );
+
+    await createNotification({
+      recipientId: oid,
+      type: "seller-rejected",
+      title: "Seller application rejected",
+      message: reason
+        ? `Your seller application was rejected. Reason: ${reason}`
+        : "Your seller application was rejected. You can update your details and apply again at any time.",
+      link: "/dashboard/user/become-seller",
+      metadata: reason ? { reason } : undefined,
+    });
 
     successResponse(res, user, "Seller application rejected");
   } catch (error) {

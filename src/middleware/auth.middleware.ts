@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { verifyJwtToken } from "../config/jwt";
+import { getCollection, toObjectId } from "../config/Database";
 import type { IUser } from "../modules/users/Models/User";
 import { errorResponse } from "../utils/apiResponse";
 
@@ -70,8 +71,9 @@ function getBearerToken(req: Request): string | null {
 }
 
 /**
- * Verify the Bearer JWT against the Better Auth JWKS endpoint and build
- * the request user from its claims.(JWT)
+ * Verify the Bearer JWT against the Better Auth JWKS endpoint, then rehydrate
+ * the request user from MongoDB so bans, role changes and seller-approval
+ * updates take effect immediately rather than waiting for token expiry.
  */
 async function resolveUserFromToken(req: Request): Promise<AuthUser | null> {
   const token = getBearerToken(req);
@@ -91,17 +93,33 @@ async function resolveUserFromToken(req: Request): Promise<AuthUser | null> {
         ? payload.sub
         : "";
 
-  if (!id || typeof payload.email !== "string") return null;
+  if (!id) return null;
+
+  const users = getCollection<IUser>("users");
+  const oid = toObjectId(id);
+  const email =
+    typeof payload.email === "string" ? payload.email.toLowerCase() : "";
+
+  const dbUser = oid
+    ? await users.findOne({ _id: oid })
+    : email
+      ? await users.findOne({ email })
+      : null;
+
+  // Token belongs to a user that no longer exists.
+  if (!dbUser?._id) return null;
 
   return toAuthUser({
-    id,
-    email: payload.email,
-    name: typeof payload.name === "string" ? payload.name : "",
-    role: payload.role,
-    isSellerApproved: payload.isSellerApproved,
-    sellerApplicationStatus: payload.sellerApplicationStatus,
-    sellerStatus: payload.sellerStatus,
-    isBanned: payload.isBanned,
+    id: dbUser._id.toString(),
+    email: dbUser.email,
+    name: dbUser.name,
+    role: dbUser.role,
+    isSellerApproved: dbUser.isSellerApproved,
+    sellerApplicationStatus:
+      dbUser.sellerApplicationStatus ?? dbUser.sellerStatus ?? "none",
+    sellerStatus:
+      dbUser.sellerStatus ?? dbUser.sellerApplicationStatus ?? "none",
+    isBanned: dbUser.isBanned,
   });
 }
 
