@@ -1,10 +1,10 @@
 import express, { Application, Request, Response } from "express";
 import cors from "cors";
-import helmet from "helmet";
+import { default as helmet } from "helmet";
 import morgan from "morgan";
 import compression from "compression";
 import cookieParser from "cookie-parser";
-import rateLimit from "express-rate-limit";
+import { default as rateLimit } from "express-rate-limit";
 import { toNodeHandler } from "better-auth/node";
 import { connectDB, disconnectDB, validateEnv } from "./config/index.js";
 import { env } from "./config/env.js";
