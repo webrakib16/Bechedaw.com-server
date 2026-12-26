@@ -8,6 +8,8 @@ import type { IUser } from "../../users/Models/User";
 import { getCollection, toObjectId } from "../../../config/Database";
 import { getParam, getQueryString } from "../../../utils/params";
 import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+import { createNotification } from "../../notifications/services/Notification.service";
+import { getOrderLinkForUser } from "../../../utils/orderLinks";
 
 type ListingRef = Pick<IListing, "_id" | "title" | "images" | "price" | "description" | "status">;
 type UserRef = Pick<IUser, "_id" | "name" | "avatar" | "profileImage" | "email" | "phone">;
@@ -149,6 +151,16 @@ export async function createOrder(req: Request, res: Response): Promise<void> {
     } catch (cartError) {
       console.error("Failed to remove ordered item from cart:", cartError);
     }
+
+    await createNotification({
+      recipientId: listing.sellerId,
+      type: "order-placed",
+      title: "New order received",
+      message: `A buyer placed an order for "${listing.title}". Review it from your sales page.`,
+      link: "/dashboard/seller/sales",
+      metadata: { orderId: created._id.toString(), listingId: listingOid.toString() },
+    });
+
     successResponse(res, populated[0], "Order created successfully", 201);
   } catch (error) {
     console.error("Create order error:", error);
@@ -305,6 +317,22 @@ export async function shipOrder(req: Request, res: Response): Promise<void> {
       { returnDocument: "after" }
     );
 
+    if (updated && order.buyerId.toString() !== req.user?.id) {
+      const listing = await getCollection<IListing>("listings").findOne(
+        { _id: order.listingId },
+        { projection: { title: 1 } }
+      );
+      const title = listing?.title ?? "your item";
+      await createNotification({
+        recipientId: order.buyerId,
+        type: "order-shipped",
+        title: "Order shipped",
+        message: `Your order for "${title}" has been shipped. Mark it delivered once you receive it.`,
+        link: await getOrderLinkForUser(order.buyerId, oid),
+        metadata: { orderId: oid.toString() },
+      });
+    }
+
     successResponse(res, updated, "Order marked as shipped");
   } catch (error) {
     console.error("Ship order error:", error);
@@ -353,6 +381,47 @@ export async function deliverOrder(req: Request, res: Response): Promise<void> {
       { $set: { status: "delivered", updatedAt: new Date() } },
       { returnDocument: "after" }
     );
+
+    if (updated) {
+      const listing = await getCollection<IListing>("listings").findOne(
+        { _id: order.listingId },
+        { projection: { title: 1 } }
+      );
+      const title = listing?.title ?? "your item";
+      const actorId = req.user?.id;
+      const buyerId = order.buyerId.toString();
+      const sellerId = order.sellerId.toString();
+
+      if (actorId === buyerId) {
+        await createNotification({
+          recipientId: order.sellerId,
+          type: "order-delivered",
+          title: "Order marked delivered",
+          message: `The buyer confirmed delivery of "${title}".`,
+          link: "/dashboard/seller/sales",
+          metadata: { orderId: oid.toString() },
+        });
+      } else {
+        await createNotification({
+          recipientId: order.buyerId,
+          type: "order-delivered",
+          title: "Order delivered",
+          message: `Your order for "${title}" was marked as delivered. You can now leave a review.`,
+          link: await getOrderLinkForUser(order.buyerId, oid),
+          metadata: { orderId: oid.toString() },
+        });
+        if (actorId !== sellerId) {
+          await createNotification({
+            recipientId: order.sellerId,
+            type: "order-delivered",
+            title: "Order marked delivered",
+            message: `Order for "${title}" was marked as delivered by an admin.`,
+            link: "/dashboard/seller/sales",
+            metadata: { orderId: oid.toString() },
+          });
+        }
+      }
+    }
 
     successResponse(res, updated, "Order marked as delivered");
   } catch (error) {
@@ -422,6 +491,38 @@ export async function cancelOrder(req: Request, res: Response): Promise<void> {
         { _id: order.listingId, status: "sold" },
         { $set: { status: "approved", updatedAt: now } }
       );
+    }
+
+    const listing = await getCollection<IListing>("listings").findOne(
+      { _id: order.listingId },
+      { projection: { title: 1 } }
+    );
+    const title = listing?.title ?? "an item";
+    const actorId = req.user?.id;
+    const buyerId = order.buyerId.toString();
+
+    await createNotification({
+      recipientId: order.sellerId,
+      type: "order-cancelled",
+      title: paid ? "Order refunded" : "Order cancelled",
+      message: paid
+        ? `The paid order for "${title}" was refunded and the listing is available again.`
+        : `The order for "${title}" was cancelled by the buyer.`,
+      link: "/dashboard/seller/sales",
+      metadata: { orderId: oid.toString(), refunded: paid },
+    });
+
+    if (actorId !== buyerId) {
+      await createNotification({
+        recipientId: order.buyerId,
+        type: "order-cancelled",
+        title: paid ? "Order refunded" : "Order cancelled",
+        message: paid
+          ? `Your paid order for "${title}" was cancelled and marked refunded.`
+          : `Your order for "${title}" was cancelled by an admin.`,
+        link: await getOrderLinkForUser(order.buyerId, oid),
+        metadata: { orderId: oid.toString(), refunded: paid },
+      });
     }
 
     successResponse(res, updated, "Order cancelled successfully");

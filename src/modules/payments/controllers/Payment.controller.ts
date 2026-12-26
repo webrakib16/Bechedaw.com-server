@@ -13,6 +13,8 @@ import { getCollection, toObjectId } from "../../../config/Database";
 import { env } from "../../../config/env";
 import { getParam, getQueryString } from "../../../utils/params";
 import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+import { createNotification } from "../../notifications/services/Notification.service";
+import { getOrderLinkForUser } from "../../../utils/orderLinks";
 
 function getStripeClient(): Stripe | null {
   if (!env.STRIPE_SECRET_KEY) return null;
@@ -177,6 +179,39 @@ async function finalizePaidOrder(
     { _id: order.listingId },
     { $set: { status: "sold", updatedAt: now } }
   );
+
+  const paidListing = await listingsCollection.findOne(
+    { _id: order.listingId },
+    { projection: { title: 1 } }
+  );
+  const listingTitle = paidListing?.title ?? "your order";
+  const formattedAmount = `BDT ${order.amount.toLocaleString("en-US")}`;
+
+  await createNotification({
+    recipientId: order.buyerId,
+    type: "payment-successful",
+    title: "Payment successful",
+    message: `Your payment of ${formattedAmount} for "${listingTitle}" was successful. The seller will prepare your order for shipping.`,
+    link: await getOrderLinkForUser(order.buyerId, orderOid),
+    metadata: {
+      orderId: orderOid.toString(),
+      stripeSessionId,
+      amount: order.amount,
+    },
+  });
+
+  await createNotification({
+    recipientId: order.sellerId,
+    type: "payment-received",
+    title: "Payment received",
+    message: `The buyer paid ${formattedAmount} for "${listingTitle}". You can now ship the item.`,
+    link: "/dashboard/seller/sales",
+    metadata: {
+      orderId: orderOid.toString(),
+      stripeSessionId,
+      amount: order.amount,
+    },
+  });
 
   return { ok: true, alreadyPaid: false };
 }
