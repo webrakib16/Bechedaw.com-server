@@ -11,6 +11,7 @@ import {
   approveListing,
   rejectListing,
   toggleFeatureListing,
+  promoteListing,
 } from "../controllers/Listing.controller";
 import {
   optionalAuth,
@@ -38,6 +39,15 @@ router.post("/", requireAuth, requireRole("seller", "admin"), requireSellerAppro
 // Update / delete listing (owner or admin checked in controller)
 router.patch("/:id", requireAuth, requireRole("seller", "admin"), requireSellerApproved(), updateListing);
 router.delete("/:id", requireAuth, requireRole("seller", "admin"), deleteListing);
+
+// Seller self-service promotion (owner or admin checked in controller)
+router.patch(
+  "/:id/promote",
+  requireAuth,
+  requireRole("seller", "admin"),
+  requireSellerApproved(),
+  promoteListing
+);
 
 // Admin moderation routes
 router.patch("/:id/approve", requireAuth, requireRole("admin"), approveListing);

@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import type { Filter } from "mongodb";
 import { getCollection, toObjectId } from "../../../config/Database";
 import { getParam } from "../../../utils/params";
 import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
@@ -117,18 +118,17 @@ export async function getListingInquiries(req: Request, res: Response): Promise<
     const isSeller = viewerId === listing.sellerId.toString();
 
     const inquiries = getCollection<IInquiry>("inquiries");
-    const filter =
-      isSeller || isAdmin
-        ? { listingId }
-        : viewerId
-          ? {
-              listingId,
-              $or: [
-                { status: "answered" as const },
-                { buyerId: toObjectId(viewerId) ?? undefined },
-              ],
-            }
-          : { listingId, status: "answered" as const };
+    let filter: Filter<IInquiry>;
+    if (isSeller || isAdmin) {
+      filter = { listingId };
+    } else if (viewerId) {
+      const buyerOid = toObjectId(viewerId);
+      const visible: Filter<IInquiry>[] = [{ status: "answered" }];
+      if (buyerOid) visible.push({ buyerId: buyerOid });
+      filter = { listingId, $or: visible };
+    } else {
+      filter = { listingId, status: "answered" };
+    }
 
     const docs = await inquiries.find(filter).sort({ createdAt: -1 }).limit(50).toArray();
     successResponse(res, docs, "Listing inquiries fetched successfully");

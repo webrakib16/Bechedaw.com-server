@@ -8,9 +8,16 @@ import type { IUser } from "../../users/Models/User";
 import type { IOrder } from "../../orders/Models/Order";
 import type { IReview } from "../../reviews/Models/Review";
 import type { IInquiry } from "../../inquiries/Models/Inquiry";
+import type { IFavorite } from "../../favorites/Models/Favorite";
 import { getCollection, toObjectId } from "../../../config/Database";
 import { getParam, getQueryString } from "../../../utils/params";
 import { errorResponse, notFoundResponse, successResponse } from "../../../utils/apiResponse";
+import {
+  createNotification,
+  createNotificationsForRecipients,
+} from "../../notifications/services/Notification.service";
+
+const MAX_FEATURED_PER_SELLER = 3;
 
 const CONDITIONS = ["new", "like-new", "used", "refurbished"] as const;
 type ListingCondition = IListing["condition"];
@@ -30,6 +37,10 @@ const rejectListingSchema = z.object({
 
 const featureListingSchema = z.object({
   isFeatured: z.boolean(),
+});
+
+const promoteListingSchema = z.object({
+  isFeatured: z.boolean().optional().default(true),
 });
 
 function resolveSort(rawSort?: string, rawOrder?: string): Sort {
@@ -116,6 +127,216 @@ async function populateListings(
       sellerId: seller ?? listing.sellerId,
     };
   });
+}
+
+type VerifiedReviewView = {
+  id: string;
+  listingId: string;
+  listingTitle?: string;
+  rating: number;
+  comment: string;
+  createdAt: Date;
+  verifiedPurchase: true;
+  reviewerName: string;
+  reviewerAvatar?: string;
+};
+
+/**
+ * Loads reviews that are backed by a delivered, paid order belonging to the
+ * same buyer. Reviews without a verified order are excluded from both the
+ * summary and the displayed list.
+ */
+async function loadVerifiedReviews(
+  reviewFilter: Filter<IReview>,
+  options: { limit?: number; includeListingTitle?: boolean } = {}
+): Promise<{
+  items: VerifiedReviewView[];
+  count: number;
+  averageRating: number | null;
+}> {
+  const docs = await getCollection<IReview>("reviews")
+    .find(reviewFilter)
+    .sort({ createdAt: -1 })
+    .limit(options.limit ?? 200)
+    .toArray();
+
+  if (docs.length === 0) {
+    return { items: [], count: 0, averageRating: null };
+  }
+
+  const orderIds = [
+    ...new Set(docs.map((review) => review.orderId.toString())),
+  ]
+    .map((id) => toObjectId(id))
+    .filter((id): id is ObjectId => Boolean(id));
+  const orders =
+    orderIds.length > 0
+      ? await getCollection<IOrder>("orders")
+          .find({ _id: { $in: orderIds } })
+          .toArray()
+      : [];
+  const orderMap = new Map(orders.map((order) => [order._id.toString(), order]));
+
+  const verified = docs.filter((review) => {
+    const order = orderMap.get(review.orderId.toString());
+    if (!order) return false;
+    const reviewerId = (review.buyerId ?? review.reviewerId)?.toString();
+    return (
+      order.status === "delivered" &&
+      (order.paymentStatus === "paid" || order.paymentStatus === "completed") &&
+      order.buyerId.toString() === reviewerId
+    );
+  });
+
+  if (verified.length === 0) {
+    return { items: [], count: 0, averageRating: null };
+  }
+
+  const reviewerIds = [
+    ...new Set(
+      verified.map((review) => (review.reviewerId ?? review.buyerId).toString())
+    ),
+  ]
+    .map((id) => toObjectId(id))
+    .filter((id): id is ObjectId => Boolean(id));
+  const reviewerDocs =
+    reviewerIds.length > 0
+      ? await getCollection<IUser>("users")
+          .find(
+            { _id: { $in: reviewerIds } },
+            { projection: { name: 1, avatar: 1, profileImage: 1 } }
+          )
+          .toArray()
+      : [];
+  const reviewerMap = new Map(
+    reviewerDocs.map((user) => [user._id.toString(), user])
+  );
+
+  let listingTitleMap = new Map<string, string>();
+  if (options.includeListingTitle) {
+    const listingIds = [
+      ...new Set(verified.map((review) => review.listingId.toString())),
+    ]
+      .map((id) => toObjectId(id))
+      .filter((id): id is ObjectId => Boolean(id));
+    const listingDocs =
+      listingIds.length > 0
+        ? await getCollection<IListing>("listings")
+            .find({ _id: { $in: listingIds } }, { projection: { title: 1 } })
+            .toArray()
+        : [];
+    listingTitleMap = new Map(
+      listingDocs.map((doc) => [doc._id.toString(), doc.title])
+    );
+  }
+
+  const totalRating = verified.reduce((sum, review) => sum + review.rating, 0);
+  const items = verified.map((review) => {
+    const reviewer = reviewerMap.get(
+      (review.reviewerId ?? review.buyerId).toString()
+    );
+    const avatar = reviewer?.avatar ?? reviewer?.profileImage;
+    return {
+      id: review._id.toString(),
+      listingId: review.listingId.toString(),
+      ...(options.includeListingTitle
+        ? {
+            listingTitle:
+              listingTitleMap.get(review.listingId.toString()) ?? "Listing",
+          }
+        : {}),
+      rating: review.rating,
+      comment: (review.comment ?? review.content ?? "").trim(),
+      createdAt: review.createdAt,
+      verifiedPurchase: true as const,
+      reviewerName: reviewer?.name?.trim() || "Verified Buyer",
+      ...(avatar ? { reviewerAvatar: avatar } : {}),
+    };
+  });
+
+  return {
+    items,
+    count: verified.length,
+    averageRating: Math.round((totalRating / verified.length) * 10) / 10,
+  };
+}
+
+type ReviewEligibilityView = {
+  eligible: boolean;
+  orderId?: string;
+  reason:
+    | "eligible"
+    | "no-order"
+    | "not-delivered"
+    | "not-paid"
+    | "already-reviewed"
+    | "own-listing"
+    | null;
+  alreadyReviewed: boolean;
+};
+
+async function getReviewEligibility(
+  listing: WithId<IListing>,
+  viewerId?: string
+): Promise<ReviewEligibilityView> {
+  const userOid = toObjectId(viewerId);
+  if (!userOid) {
+    return { eligible: false, reason: "no-order", alreadyReviewed: false };
+  }
+  if (listing.sellerId.toString() === userOid.toString()) {
+    return { eligible: false, reason: "own-listing", alreadyReviewed: false };
+  }
+
+  const orders = await getCollection<IOrder>("orders")
+    .find({ listingId: listing._id, buyerId: userOid })
+    .sort({ createdAt: -1 })
+    .toArray();
+  if (orders.length === 0) {
+    return { eligible: false, reason: "no-order", alreadyReviewed: false };
+  }
+
+  const paidOrders = orders.filter(
+    (order) =>
+      order.paymentStatus === "paid" || order.paymentStatus === "completed"
+  );
+  if (paidOrders.length === 0) {
+    return { eligible: false, reason: "not-paid", alreadyReviewed: false };
+  }
+
+  const deliveredPaidOrders = paidOrders.filter(
+    (order) => order.status === "delivered"
+  );
+  if (deliveredPaidOrders.length === 0) {
+    return { eligible: false, reason: "not-delivered", alreadyReviewed: false };
+  }
+
+  const existingReviews = await getCollection<IReview>("reviews")
+    .find(
+      { orderId: { $in: deliveredPaidOrders.map((order) => order._id) } },
+      { projection: { orderId: 1 } }
+    )
+    .toArray();
+  const reviewedOrderIds = new Set(
+    existingReviews.map((review) => review.orderId.toString())
+  );
+  const eligibleOrder = deliveredPaidOrders.find(
+    (order) => !reviewedOrderIds.has(order._id.toString())
+  );
+
+  if (!eligibleOrder) {
+    return {
+      eligible: false,
+      reason: "already-reviewed",
+      alreadyReviewed: true,
+    };
+  }
+
+  return {
+    eligible: true,
+    orderId: eligibleOrder._id.toString(),
+    reason: "eligible",
+    alreadyReviewed: false,
+  };
 }
 
 /**
@@ -279,7 +500,6 @@ export async function getListing(req: Request, res: Response): Promise<void> {
         profileImage: 1,
         businessName: 1,
         businessDescription: 1,
-        phone: 1,
         address: 1,
         createdAt: 1,
         isSellerApproved: 1,
@@ -305,6 +525,7 @@ export async function getListing(req: Request, res: Response): Promise<void> {
       getCollection<IOrder>("orders").countDocuments({
         sellerId,
         status: "delivered",
+        paymentStatus: { $in: ["paid", "completed"] },
       }),
       listingsCollection.countDocuments({
         sellerId,
@@ -408,39 +629,65 @@ export async function getListingInsights(req: Request, res: Response): Promise<v
       status: { $in: ["approved", "active"] as ListingStatus[] },
     };
 
-    const [similarDocs, moreFromSellerDocs, relatedCategoryDocs, comparableDocs] =
-      await Promise.all([
-        listingsCollection
-          .find({ ...activeFilter, categoryId: listing.categoryId })
-          .sort({ isFeatured: -1, views: -1, createdAt: -1 })
-          .limit(6)
-          .toArray(),
-        listingsCollection
-          .find({ ...activeFilter, sellerId: listing.sellerId })
-          .sort({ createdAt: -1 })
-          .limit(4)
-          .toArray(),
-        getCollection<ICategory>("categories")
-          .find({ _id: { $ne: listing.categoryId }, isActive: true })
-          .sort({ sortOrder: 1, name: 1 })
-          .limit(8)
-          .toArray(),
-        listingsCollection
-          .find(
-            { ...activeFilter, categoryId: listing.categoryId },
-            { projection: { title: 1, price: 1, condition: 1, images: 1, location: 1 } }
-          )
-          .sort({ price: 1 })
-          .limit(20)
-          .toArray(),
-      ]);
+    const [
+      similarDocs,
+      moreFromSellerDocs,
+      relatedCategoryDocs,
+      comparableDocs,
+      listingReviews,
+      sellerReviews,
+      reviewEligibility,
+    ] = await Promise.all([
+      listingsCollection
+        .find({ ...activeFilter, categoryId: listing.categoryId })
+        .sort({ isFeatured: -1, views: -1, createdAt: -1 })
+        .limit(4)
+        .toArray(),
+      listingsCollection
+        .find({ ...activeFilter, sellerId: listing.sellerId })
+        .sort({ createdAt: -1 })
+        .limit(4)
+        .toArray(),
+      getCollection<ICategory>("categories")
+        .find({ _id: { $ne: listing.categoryId }, isActive: true })
+        .sort({ sortOrder: 1, name: 1 })
+        .limit(8)
+        .toArray(),
+      listingsCollection
+        .find(
+          {
+            ...activeFilter,
+            categoryId: listing.categoryId,
+            price: { $gt: 0 },
+          },
+          { projection: { title: 1, price: 1, condition: 1, images: 1, location: 1 } }
+        )
+        .sort({ price: 1 })
+        .limit(20)
+        .toArray(),
+      // Product reviews are scoped to this listing only.
+      loadVerifiedReviews({ listingId: oid }, { limit: 100 }),
+      // Seller reputation is aggregated across all of the seller's sales.
+      loadVerifiedReviews(
+        { sellerId: listing.sellerId },
+        { limit: 200, includeListingTitle: true }
+      ),
+      getReviewEligibility(listing, req.user?.id),
+    ]);
 
     const [similarProducts, moreFromSeller] = await Promise.all([
       populateListings(similarDocs),
       populateListings(moreFromSellerDocs),
     ]);
 
-    const prices = comparableDocs.map((item) => item.price).filter((p) => Number.isFinite(p) && p > 0);
+    const validComparables = comparableDocs.filter(
+      (item) =>
+        item._id.toString() !== oid.toString() &&
+        typeof item.price === "number" &&
+        Number.isFinite(item.price) &&
+        item.price > 0
+    );
+    const prices = validComparables.map((item) => item.price);
     const sufficientData = prices.length >= 2;
     const priceComparison = sufficientData
       ? {
@@ -448,14 +695,16 @@ export async function getListingInsights(req: Request, res: Response): Promise<v
           count: prices.length,
           minPrice: Math.min(...prices),
           maxPrice: Math.max(...prices),
-          averagePrice: Math.round(prices.reduce((a, b) => a + b, 0) / prices.length),
-          comparables: comparableDocs.slice(0, 4).map((item) => ({
+          averagePrice: Math.round(
+            prices.reduce((sum, price) => sum + price, 0) / prices.length
+          ),
+          comparables: validComparables.slice(0, 4).map((item) => ({
             id: item._id.toString(),
             title: item.title,
             price: item.price,
             condition: item.condition,
             location: item.location,
-            image: item.images[0] ?? "",
+            image: item.images?.[0] ?? "",
           })),
         }
       : {
@@ -474,6 +723,17 @@ export async function getListingInsights(req: Request, res: Response): Promise<v
         moreFromSeller,
         relatedCategories: relatedCategoryDocs,
         priceComparison,
+        reviews: listingReviews.items.slice(0, 6),
+        reviewSummary: {
+          averageRating: listingReviews.averageRating,
+          reviewCount: listingReviews.count,
+        },
+        reviewEligibility,
+        sellerFeedback: {
+          averageRating: sellerReviews.averageRating,
+          reviewCount: sellerReviews.count,
+          reviews: sellerReviews.items.slice(0, 4),
+        },
       },
       "Listing insights fetched successfully"
     );
@@ -636,6 +896,44 @@ export async function updateListing(req: Request, res: Response): Promise<void> 
       { returnDocument: "after" }
     );
 
+    if (!updated) {
+      notFoundResponse(res, "Listing not found");
+      return;
+    }
+
+    // Optional feature: notify users who wishlisted this listing when its price drops.
+    if (
+      !isAdmin &&
+      typeof rest.price === "number" &&
+      rest.price < listing.price
+    ) {
+      const favorites = await getCollection<IFavorite>("favorites")
+        .find(
+          { listingId: oid },
+          { projection: { userId: 1 } }
+        )
+        .toArray();
+      const recipientIds = favorites
+        .map((favorite) => favorite.userId)
+        .filter(
+          (userId) => userId.toString() !== listing.sellerId.toString()
+        );
+
+      if (recipientIds.length > 0) {
+        await createNotificationsForRecipients(recipientIds, {
+          type: "price-drop",
+          title: "Price dropped on a wishlisted item",
+          message: `"${updated.title}" is now BDT ${rest.price.toLocaleString("en-US")} (was BDT ${listing.price.toLocaleString("en-US")}).`,
+          link: `/listings/${id}`,
+          metadata: {
+            listingId: id,
+            oldPrice: listing.price,
+            newPrice: rest.price,
+          },
+        });
+      }
+    }
+
     successResponse(res, updated, "Listing updated successfully");
   } catch (error) {
     console.error("Update listing error:", error);
@@ -769,6 +1067,15 @@ export async function approveListing(req: Request, res: Response): Promise<void>
       return;
     }
 
+    await createNotification({
+      recipientId: updated.sellerId,
+      type: "listing-approved",
+      title: "Listing approved",
+      message: `Your listing "${updated.title}" was approved and is now live on the marketplace.`,
+      link: `/listings/${id}`,
+      metadata: { listingId: id },
+    });
+
     successResponse(res, updated, "Listing approved successfully");
   } catch (error) {
     console.error("Approve listing error:", error);
@@ -806,6 +1113,17 @@ export async function rejectListing(req: Request, res: Response): Promise<void> 
       notFoundResponse(res, "Listing not found");
       return;
     }
+
+    await createNotification({
+      recipientId: updated.sellerId,
+      type: "listing-rejected",
+      title: "Listing rejected",
+      message: reason
+        ? `Your listing "${updated.title}" was rejected. Reason: ${reason}`
+        : `Your listing "${updated.title}" was rejected. Update it and resubmit for review.`,
+      link: "/dashboard/seller/listings",
+      metadata: { listingId: id, ...(reason ? { reason } : {}) },
+    });
 
     successResponse(res, updated, "Listing rejected");
   } catch (error) {
@@ -848,6 +1166,92 @@ export async function toggleFeatureListing(req: Request, res: Response): Promise
     );
   } catch (error) {
     console.error("Feature listing error:", error);
+    errorResponse(res, "Internal server error", 500);
+  }
+}
+
+/**
+ * Optional feature: approved sellers can promote (feature) up to three of their
+ * own approved/active listings for higher homepage and browse visibility.
+ */
+export async function promoteListing(req: Request, res: Response): Promise<void> {
+  try {
+    const id = getParam(req.params.id);
+    const oid = toObjectId(id);
+    if (!oid) {
+      errorResponse(res, "Invalid listing ID format", 400);
+      return;
+    }
+
+    const bodyResult = promoteListingSchema.safeParse(req.body ?? {});
+    if (!bodyResult.success) {
+      errorResponse(res, "Validation failed", 400, bodyResult.error.flatten().fieldErrors);
+      return;
+    }
+
+    const listingsCollection = getCollection<IListing>("listings");
+    const listing = await listingsCollection.findOne({ _id: oid });
+    if (!listing) {
+      notFoundResponse(res, "Listing not found");
+      return;
+    }
+
+    const isOwner = listing.sellerId.toString() === req.user?.id;
+    const isAdmin = req.user?.role === "admin";
+    if (!isOwner && !isAdmin) {
+      errorResponse(res, "Not authorized to promote this listing", 403);
+      return;
+    }
+
+    const shouldFeature = bodyResult.data.isFeatured !== false;
+
+    if (shouldFeature) {
+      if (listing.status !== "approved" && listing.status !== "active") {
+        errorResponse(
+          res,
+          "Only approved or active listings can be promoted",
+          400
+        );
+        return;
+      }
+
+      if (!listing.isFeatured) {
+        const featuredCount = await listingsCollection.countDocuments({
+          sellerId: listing.sellerId,
+          isFeatured: true,
+          status: { $in: ["approved", "active"] },
+          _id: { $ne: oid },
+        });
+        if (featuredCount >= MAX_FEATURED_PER_SELLER) {
+          errorResponse(
+            res,
+            `You can promote up to ${MAX_FEATURED_PER_SELLER} active listings at a time. Remove a promotion before featuring another.`,
+            400
+          );
+          return;
+        }
+      }
+    }
+
+    const updated = await listingsCollection.findOneAndUpdate(
+      { _id: oid },
+      { $set: { isFeatured: shouldFeature, updatedAt: new Date() } },
+      { returnDocument: "after" }
+    );
+    if (!updated) {
+      notFoundResponse(res, "Listing not found");
+      return;
+    }
+
+    successResponse(
+      res,
+      updated,
+      shouldFeature
+        ? "Listing promoted — it will now stand out in featured sections."
+        : "Listing promotion removed"
+    );
+  } catch (error) {
+    console.error("Promote listing error:", error);
     errorResponse(res, "Internal server error", 500);
   }
 }

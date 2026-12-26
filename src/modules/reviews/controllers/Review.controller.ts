@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import type { WithId } from "mongodb";
+import { ObjectId, type WithId } from "mongodb";
 import { reviewCreateSchema, idParamSchema } from "../validation/review.validation";
 import type { IReview } from "../Models/Review";
 import type { IUser } from "../../users/Models/User";
@@ -20,6 +20,7 @@ async function populateReview(review: WithId<IReview>) {
 
   return {
     ...review,
+    verifiedPurchase: true,
     reviewer: user
       ? {
           name: user.name,
@@ -67,6 +68,12 @@ export async function createReview(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    // Only paid (or completed) orders can leave a verified review
+    if (order.paymentStatus !== "paid" && order.paymentStatus !== "completed") {
+      errorResponse(res, "You can only review paid orders", 400);
+      return;
+    }
+
     // PDF rule: Prevent duplicate reviews for the same order
     const reviewsCollection = getCollection<IReview>("reviews");
     const existingReview = await reviewsCollection.findOne({ orderId: orderOid });
@@ -77,19 +84,34 @@ export async function createReview(req: Request, res: Response): Promise<void> {
 
     const text = (result.data.comment ?? result.data.content ?? "").trim();
     const now = new Date();
-    const insertResult = await reviewsCollection.insertOne({
-      orderId: orderOid,
-      listingId: order.listingId,
-      reviewerId: userOid,
-      buyerId: userOid,
-      sellerId: order.sellerId,
-      userId: userOid,
-      rating: result.data.rating,
-      comment: text,
-      content: text,
-      createdAt: now,
-      updatedAt: now,
-    });
+    let insertResult: { insertedId: ObjectId };
+    try {
+      insertResult = await reviewsCollection.insertOne({
+        orderId: orderOid,
+        listingId: order.listingId,
+        reviewerId: userOid,
+        buyerId: userOid,
+        sellerId: order.sellerId,
+        userId: userOid,
+        rating: result.data.rating,
+        comment: text,
+        content: text,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch (insertError) {
+      // Unique index on reviews.orderId catches concurrent duplicate submissions.
+      if (
+        typeof insertError === "object" &&
+        insertError !== null &&
+        "code" in insertError &&
+        (insertError as { code?: unknown }).code === 11000
+      ) {
+        errorResponse(res, "You have already reviewed this order", 409);
+        return;
+      }
+      throw insertError;
+    }
 
     const created = await reviewsCollection.findOne({ _id: insertResult.insertedId });
     if (!created) {

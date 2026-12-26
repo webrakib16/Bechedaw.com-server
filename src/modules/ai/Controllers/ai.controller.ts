@@ -168,8 +168,11 @@ export async function chatWithAssistant(req: Request, res: Response): Promise<vo
           .toArray()
       : Promise.resolve([]));
 
-    // Fallback to recent popular approved listings if keyword search returned none
+    // Fallback to recent popular approved listings when the keyword search
+    // returned none. Flag this so the model never presents them as exact matches.
+    let usedPopularFallback = false;
     if (matchedListings.length === 0) {
+      usedPopularFallback = true;
       matchedListings = await listingsCollection
         .find(baseFilter, {
           projection: {
@@ -216,10 +219,14 @@ export async function chatWithAssistant(req: Request, res: Response): Promise<vo
     }));
 
     const chat = model.startChat({ history: formattedHistory });
+    const listingMatchNote = usedPopularFallback
+      ? "MATCHING NOTE: No exact keyword matches were found for the user's request. The listings below are popular active listings for inspiration only — do NOT claim they match the user's requested product, keywords or budget unless they clearly do. Say that no exact matches were found and present these as optional suggestions."
+      : "MATCHING NOTE: The listings below were matched against the user's request keywords.";
     const prompt = [
       `AVAILABLE CATEGORIES (real DB data):`,
       JSON.stringify(safeCategoriesContext),
       ``,
+      listingMatchNote,
       `REAL PLATFORM LISTINGS (real DB data, approved & available):`,
       JSON.stringify(safeListingsContext),
       ``,
@@ -236,6 +243,7 @@ export async function chatWithAssistant(req: Request, res: Response): Promise<vo
         reply,
         suggestedListings: safeListingsContext.slice(0, 6),
         categories: safeCategoriesContext,
+        listedBy: usedPopularFallback ? "popular-fallback" : "keyword-match",
       },
       "Assistant response generated"
     );
