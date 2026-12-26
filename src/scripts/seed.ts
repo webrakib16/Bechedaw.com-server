@@ -16,12 +16,16 @@ import type { IPayment, PaymentStatus } from "../modules/payments/Models/Payment
 import type { IReview } from "../modules/reviews/Models/Review";
 import type { IFavorite } from "../modules/favorites/Models/Favorite";
 import type { ITestimonial } from "../modules/testimonials/Models/Testimonial";
+import type { IInquiry } from "../modules/inquiries/Models/Inquiry";
+import { listingImageOverrides } from "./seedListingImages";
+import { buildSeedListingDetails } from "./seedListingDetails";
 
 /**
  * Idempotent demo seed for Bechedaw.com.
  * Run with: npm run db:seed
  *
  * Demo accounts (all use password: Demo@1234):
+ * - admin@bechedaw.com           platform admin
  * - seller@bechedaw.com          approved seller (TechHub BD)
  * - seller2@bechedaw.com         approved seller (Nest & Nook)
  * - seller3@bechedaw.com         approved seller (Urban Wheels BD)
@@ -30,8 +34,8 @@ import type { ITestimonial } from "../modules/testimonials/Models/Testimonial";
  * - seller6@bechedaw.com         approved seller (Glow & Care BD)
  * - seller7@bechedaw.com         approved seller (Tiny Feet & Co.)
  * - seller8@bechedaw.com         approved seller (ToolMart BD)
- * - pending.seller@bechedaw.com  seller with pending application
- * - rejected.seller@bechedaw.com seller with rejected application
+ * - pending.seller@bechedaw.com  buyer with pending seller application
+ * - rejected.seller@bechedaw.com buyer with rejected seller application
  * - buyer@bechedaw.com           buyer with orders, reviews and favorites
  * - buyer2@bechedaw.com          buyer with orders and favorites
  */
@@ -42,6 +46,7 @@ const daysAgo = (days: number) =>
   new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 
 type DemoUserKey =
+  | "admin"
   | "techhub"
   | "nestnook"
   | "urbanwheels"
@@ -71,6 +76,19 @@ type DemoProfile = {
 };
 
 const demoProfiles: DemoProfile[] = [
+  {
+    key: "admin",
+    email: "admin@bechedaw.com",
+    name: "Bechedaw Admin",
+    role: "admin",
+    sellerStatus: "none",
+    isSellerApproved: false,
+    phone: "+8801700000000",
+    address: "Gulshan 1, Dhaka",
+    image:
+      "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=200&h=200&crop=faces&q=80",
+    daysAgo: 365,
+  },
   {
     key: "techhub",
     email: "seller@bechedaw.com",
@@ -219,7 +237,7 @@ const demoProfiles: DemoProfile[] = [
     key: "rejectedSeller",
     email: "rejected.seller@bechedaw.com",
     name: "Mim Akter",
-    role: "seller",
+    role: "user",
     sellerStatus: "rejected",
     isSellerApproved: false,
     businessName: "Mim Vintage",
@@ -1992,6 +2010,324 @@ const orderSeeds: OrderSeed[] = [
     daysAgo: 4,
     notes: "Demo order — payment failed.",
   },
+  // Delivered + paid demo orders that make verified product reviews available
+  // on active listings. "books-delivered" is intentionally left unreviewed so
+  // the demo buyer account can test the review eligibility + submission flow.
+  {
+    key: "sony-delivered",
+    listingKey: "sony",
+    buyerKey: "buyer2",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 16,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 5,
+      comment:
+        "Headphones arrived in the original case and sound fantastic. Noise cancelling works just like new.",
+    },
+  },
+  {
+    key: "camera-delivered",
+    listingKey: "camera",
+    buyerKey: "buyer",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 22,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 4,
+      comment:
+        "Camera was well packed and the shutter count matched the listing. Smooth handover.",
+    },
+  },
+  {
+    key: "armchair-delivered",
+    listingKey: "armchair",
+    buyerKey: "buyer",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 18,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 5,
+      comment:
+        "The mustard fabric is gorgeous and the chair is sturdy. Delivery was handled with care.",
+    },
+  },
+  {
+    key: "books-delivered",
+    listingKey: "books",
+    buyerKey: "buyer",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 9,
+    notes: "Demo order — delivered, awaiting your review.",
+  },
+  {
+    key: "nike-delivered",
+    listingKey: "nike",
+    buyerKey: "buyer2",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 14,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 4,
+      comment:
+        "Shoes fit true to size and looked barely worn. Quick delivery too.",
+    },
+  },
+  {
+    key: "giant-delivered",
+    listingKey: "giant-bike",
+    buyerKey: "buyer",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 26,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 5,
+      comment:
+        "Bike was tuned and ready to ride. Seller answered every question before handover.",
+    },
+  },
+  {
+    key: "casio-delivered",
+    listingKey: "casio-keyboard",
+    buyerKey: "buyer2",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 13,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 4,
+      comment:
+        "Keys all respond well and the keyboard looks new. Great starter keyboard.",
+    },
+  },
+  {
+    key: "lego-delivered",
+    listingKey: "lego-classic",
+    buyerKey: "buyer",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 12,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 5,
+      comment:
+        "All 500 bricks were counted and clean. My nephew has not stopped building since.",
+    },
+  },
+  {
+    key: "chanel-delivered",
+    listingKey: "chanel-perfume",
+    buyerKey: "buyer2",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 11,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 4,
+      comment:
+        "Authentic scent and sealed box. Packaging was very secure for a fragrance.",
+    },
+  },
+  {
+    key: "kids-jacket-delivered",
+    listingKey: "kids-jacket",
+    buyerKey: "buyer",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 8,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 4,
+      comment: "Warm jacket, true to size and no stains. Good value.",
+    },
+  },
+  {
+    key: "bosch-drill-delivered",
+    listingKey: "bosch-drill",
+    buyerKey: "buyer2",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 10,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 5,
+      comment:
+        "Drill holds its charge well and came with the full kit. Feels barely used.",
+    },
+  },
+  {
+    key: "retro-fridge-delivered",
+    listingKey: "retro-fridge",
+    buyerKey: "buyer",
+    status: "delivered",
+    paymentStatus: "paid",
+    paymentStatusRecord: "paid",
+    daysAgo: 19,
+    notes: "Demo order — delivered.",
+    review: {
+      rating: 4,
+      comment:
+        "Fridge cools well and the mint finish looks great in our kitchen. Delivery took a bit longer than expected.",
+    },
+  },
+];
+
+type InquirySeed = {
+  key: string;
+  listingKey: string;
+  buyerKey: "buyer" | "buyer2";
+  question: string;
+  daysAgo: number;
+  reply?: string;
+};
+
+const inquirySeeds: InquirySeed[] = [
+  {
+    key: "sony-case",
+    listingKey: "sony",
+    buyerKey: "buyer",
+    question: "Does it come with the original charging cable and travel case?",
+    daysAgo: 6,
+    reply:
+      "Yes — the original case, charging cable and 3.5mm audio cable are all included and pictured.",
+  },
+  {
+    key: "sony-battery",
+    listingKey: "sony",
+    buyerKey: "buyer2",
+    question: "How is the battery health after six months of use?",
+    daysAgo: 4,
+    reply:
+      "Still excellent — about 28–30 hours on a full charge with noise cancelling on.",
+  },
+  {
+    key: "macbook-cycles",
+    listingKey: "macbook",
+    buyerKey: "buyer",
+    question: "How many battery cycles does the MacBook have?",
+    daysAgo: 5,
+    reply:
+      "Around 120 cycles and it still holds a full day of light work.",
+  },
+  {
+    key: "camera-lens",
+    listingKey: "camera",
+    buyerKey: "buyer2",
+    question: "Does the camera include the kit lens and charger?",
+    daysAgo: 3,
+    reply:
+      "Yes, the 15-45mm kit lens, charger and original strap are included.",
+  },
+  {
+    key: "armchair-fabric",
+    listingKey: "armchair",
+    buyerKey: "buyer",
+    question: "Does the mustard fabric have any stains or pet hair?",
+    daysAgo: 7,
+    reply:
+      "None — it was recently cleaned and comes from a smoke-free, pet-free home.",
+  },
+  {
+    key: "armchair-delivery",
+    listingKey: "armchair",
+    buyerKey: "buyer2",
+    question: "Can you deliver to Banani or is pickup only?",
+    daysAgo: 1,
+  },
+  {
+    key: "books-quality",
+    listingKey: "books",
+    buyerKey: "buyer",
+    question: "Are all the books readable with no missing pages?",
+    daysAgo: 4,
+    reply:
+      "Yes — all pages are intact and only the spines show light shelf wear.",
+  },
+  {
+    key: "nike-sole",
+    listingKey: "nike",
+    buyerKey: "buyer2",
+    question: "Is the sole still grippy enough for daily use?",
+    daysAgo: 2,
+    reply:
+      "Definitely — the tread is in great shape with plenty of grip left.",
+  },
+  {
+    key: "giant-frame",
+    listingKey: "giant-bike",
+    buyerKey: "buyer",
+    question: "What rider height is the 27.5 frame best for?",
+    daysAgo: 5,
+    reply: "It suits riders around 5'6\"–5'11\" comfortably.",
+  },
+  {
+    key: "casio-adapter",
+    listingKey: "casio-keyboard",
+    buyerKey: "buyer2",
+    question: "Does the keyboard include a power adapter?",
+    daysAgo: 1,
+  },
+  {
+    key: "casio-keys",
+    listingKey: "casio-keyboard",
+    buyerKey: "buyer",
+    question: "Do all 61 keys respond properly?",
+    daysAgo: 6,
+    reply:
+      "Every key and button works cleanly; I tested the full keybed before listing.",
+  },
+  {
+    key: "lego-pieces",
+    listingKey: "lego-classic",
+    buyerKey: "buyer",
+    question: "Are all 500 bricks included and sorted by colour?",
+    daysAgo: 3,
+    reply:
+      "All 500 pieces are counted and packed in the original storage bag.",
+  },
+  {
+    key: "chanel-sealed",
+    listingKey: "chanel-perfume",
+    buyerKey: "buyer2",
+    question: "Is the perfume box sealed?",
+    daysAgo: 2,
+    reply: "Yes, it is brand new and factory sealed in cellophane.",
+  },
+  {
+    key: "kids-jacket-fit",
+    listingKey: "kids-jacket",
+    buyerKey: "buyer",
+    question: "Would this fit a tall 3-year-old?",
+    daysAgo: 4,
+    reply:
+      "It runs true to size for 2–3Y, so it fits a tall 3-year-old as well.",
+  },
+  {
+    key: "bosch-batteries",
+    listingKey: "bosch-drill",
+    buyerKey: "buyer2",
+    question: "Does the drill come with two batteries in the kit?",
+    daysAgo: 3,
+    reply:
+      "It includes two 12V batteries, the charger and the carry case.",
+  },
 ];
 
 type ListingMapEntry = {
@@ -2013,6 +2349,7 @@ async function seed() {
   const reviews = getCollection<IReview>("reviews");
   const favorites = getCollection<IFavorite>("favorites");
   const testimonials = getCollection<ITestimonial>("testimonials");
+  const inquiries = getCollection<IInquiry>("inquiries");
 
   // 1. Demo user accounts
   const demoUsers = new Map<DemoUserKey, IUser>();
@@ -2020,7 +2357,8 @@ async function seed() {
     const user = await ensureDemoUser(profile);
     demoUsers.set(profile.key, user);
   }
-  const admin = await users.findOne({ role: "admin" });
+  const admin =
+    demoUsers.get("admin") ?? (await users.findOne({ role: "admin" })) ?? undefined;
   console.log(`\u2713 ${demoUsers.size} demo accounts ready`);
 
   const userByKey = (key: DemoUserKey): IUser => {
@@ -2169,32 +2507,51 @@ async function seed() {
       throw new Error(`Missing category ${seedListing.categorySlug}`);
     }
     const sellerId = userIdByKey(seedListing.sellerKey);
+    const seedDetails = buildSeedListingDetails(seedListing);
+    const seedImages =
+      listingImageOverrides[seedListing.key] ?? seedListing.images;
     const filter = { title: seedListing.title, isSample: true };
+    const setFields: Partial<IListing> = {
+      title: seedListing.title,
+      description: seedListing.description,
+      images: [...new Set(seedImages)],
+      price: seedListing.price,
+      ...(seedDetails.originalPrice !== undefined
+        ? { originalPrice: seedDetails.originalPrice }
+        : {}),
+      isNegotiable: seedDetails.isNegotiable,
+      ...(seedDetails.warranty ? { warranty: seedDetails.warranty } : {}),
+      categoryId: category._id,
+      condition: seedListing.condition,
+      ...(seedDetails.conditionGrade
+        ? { conditionGrade: seedDetails.conditionGrade }
+        : {}),
+      specifications: seedDetails.specifications,
+      delivery: seedDetails.delivery,
+      location: seedListing.location,
+      sellerId,
+      status: seedListing.status,
+      isFeatured: seedListing.isFeatured,
+      views: seedListing.views,
+      isSample: true,
+      ...(seedListing.rejectionReason
+        ? { rejectionReason: seedListing.rejectionReason }
+        : {}),
+      createdAt: daysAgo(seedListing.daysAgo),
+      updatedAt: now,
+    };
+
+    const unsetFields: Record<string, ""> = {};
+    if (seedDetails.originalPrice === undefined) unsetFields.originalPrice = "";
+    if (!seedDetails.conditionGrade) unsetFields.conditionGrade = "";
+    if (!seedDetails.warranty) unsetFields.warranty = "";
+    if (!seedListing.rejectionReason) unsetFields.rejectionReason = "";
+
     await listings.updateOne(
       filter,
       {
-        $set: {
-          title: seedListing.title,
-          description: seedListing.description,
-          images: seedListing.images,
-          price: seedListing.price,
-          categoryId: category._id,
-          condition: seedListing.condition,
-          location: seedListing.location,
-          sellerId,
-          status: seedListing.status,
-          isFeatured: seedListing.isFeatured,
-          views: seedListing.views,
-          isSample: true,
-          ...(seedListing.rejectionReason
-            ? { rejectionReason: seedListing.rejectionReason }
-            : {}),
-          createdAt: daysAgo(seedListing.daysAgo),
-          updatedAt: now,
-        },
-        ...(seedListing.rejectionReason
-          ? {}
-          : { $unset: { rejectionReason: "" } }),
+        $set: setFields,
+        ...(Object.keys(unsetFields).length > 0 ? { $unset: unsetFields } : {}),
       },
       { upsert: true }
     );
@@ -2307,6 +2664,48 @@ async function seed() {
   }
   console.log(`\u2713 ${orderSeeds.length} orders, payments and reviews ready`);
 
+  // 5b. Product inquiries (answered + a couple of open buyer questions)
+  for (const seedInquiry of inquirySeeds) {
+    const listing = listingMap.get(seedInquiry.listingKey);
+    const buyer = userByKey(seedInquiry.buyerKey);
+    if (!listing || !buyer._id) {
+      throw new Error(`Missing inquiry dependencies for ${seedInquiry.key}`);
+    }
+    const buyerId = buyer._id;
+    const createdAt = daysAgo(seedInquiry.daysAgo);
+    const repliedAt = seedInquiry.reply
+      ? daysAgo(Math.max(0, seedInquiry.daysAgo - 1))
+      : undefined;
+    const filter = {
+      listingId: listing.id,
+      buyerId,
+      question: seedInquiry.question,
+    };
+    await inquiries.updateOne(
+      filter,
+      {
+        $set: {
+          listingId: listing.id,
+          sellerId: listing.sellerId,
+          buyerId,
+          buyerName: buyer.name.trim() || "Buyer",
+          question: seedInquiry.question,
+          status: seedInquiry.reply ? "answered" : "open",
+          ...(seedInquiry.reply
+            ? { reply: seedInquiry.reply, repliedAt }
+            : {}),
+          createdAt,
+          updatedAt: repliedAt ?? createdAt,
+        },
+        ...(seedInquiry.reply
+          ? {}
+          : { $unset: { reply: "", repliedAt: "" } }),
+      },
+      { upsert: true }
+    );
+  }
+  console.log(`\u2713 ${inquirySeeds.length} product inquiries ready`);
+
   // 6. Favorites
   const favoriteSeeds: Array<{
     userKey: DemoUserKey;
@@ -2398,9 +2797,10 @@ async function seed() {
     favorites.countDocuments(),
     applications.countDocuments(),
     testimonials.countDocuments(),
+    inquiries.countDocuments(),
   ]);
   console.log(
-    `\nSeed complete: users=${counts[0]}, categories=${counts[1]}, listings=${counts[2]}, orders=${counts[3]}, payments=${counts[4]}, reviews=${counts[5]}, favorites=${counts[6]}, sellerApplications=${counts[7]}, testimonials=${counts[8]}`
+    `\nSeed complete: users=${counts[0]}, categories=${counts[1]}, listings=${counts[2]}, orders=${counts[3]}, payments=${counts[4]}, reviews=${counts[5]}, favorites=${counts[6]}, sellerApplications=${counts[7]}, testimonials=${counts[8]}, inquiries=${counts[9]}`
   );
   console.log(`Demo password for seeded accounts: ${DEMO_PASSWORD}`);
 
