@@ -1,170 +1,71 @@
-# Changelog - Bechedaw.com Backend
+# Changelog — Bechedaw.com Backend
 
 ## Phase 1: Foundation & Modular Architecture
-- Initial project setup with TypeScript configuration
-- MongoDB Native Driver connection established
-- 7 MongoDB collections created with proper indexes
-- Feature-based modular monolith under src/modules/
-- 8 business modules: auth, users, categories, listings, orders, payments, reviews, favorites
-- Shared infrastructure: env.ts, Database.ts, error.middleware.ts, apiResponse.ts
-- TypeScript build verified (tsc --noEmit passes)
-- No mongoose imports in any source file
+- TypeScript + Express 5 + MongoDB Native Driver (no Mongoose) foundation.
+- Feature-based module structure under `src/modules/` with shared `src/config`, `src/middleware`, `src/routes`, `src/utils`.
+- Standard response envelope `{ success, message, data, error }`, Zod validation, global error handler.
 
 ## Phase 2: Authentication & Authorization
-- Better Auth configuration with mongodbAdapter
-- Google OAuth clientId/clientSecret configured
-- Authentication middleware: requireAuth, requireRole, requireSellerApproved, optionalAuth
-- Auth controller with login, register, submitSellerApplication
-- Route registration under /auth prefix
-- User management: profiles, roles, seller application workflow
-- Zod validation schemas for all auth operations
-- Session management: 7-day expiry, 5-minute cache
+- Better Auth with MongoDB adapter, JWT plugin, Google OAuth support, cookie configuration, trusted origins.
+- Login/register/seller-application endpoints issuing JWT + normalized user.
+- Auth middleware `requireAuth`, `requireRole`, `requireSellerApproved`, `optionalAuth`.
+- User management, profile updates, admin user list, ban/unban, role changes.
+- Seller verification workflow with auditable `sellerApplications`.
 
 ## Phase 3: Marketplace Core
-- Categories CRUD with pagination, parent/child hierarchy, slug uniqueness
-- Listings full CRUD with ownership rules, status lifecycle, search/filter/pagination
-- Favorites toggle and user favorites retrieval
-- Reviews creation, listing reviews, prevention of duplicates
-- All with proper Zod validation and MongoDB Native Driver operations
+- Categories CRUD with hierarchy, slug uniqueness, delete guard.
+- Listings full CRUD, moderation, safe delete/archive, advanced backend search/filter/sort/pagination.
+- Listing insights (similar listings, seller listings, related categories, price insight, verified reviews).
+- Favorites/wishlist toggle, reviews with verified-purchase rules, product inquiries/Q&A, reports, testimonials.
+- Cart module and order creation clearing matching cart items.
 
 ## Phase 4: Orders & Stripe Integration
-- Order lifecycle: pending→paid→shipped→delivered
-- Order creation triggers listing status → "sold"
-- Payment records linking orders to Stripe
-- Order state machine with authorization checks
-- Payment status tracking and consistency
+- Order lifecycle (`pending` → `confirmed`/`paid` → `shipped` → `delivered`, `cancelled`/`refunded`) with ownership checks and separate payment status.
+- Server-side price resolution from MongoDB; duplicate pending order prevention; self-purchase block.
+- Stripe Checkout session creation/reuse, redirect callback, verify-session endpoint, raw-body webhook endpoint.
+- Payment history and single payment lookups scoped by role.
 
 ## Phase 5: Stripe Webhooks & Payment Security
-- Webhook handler for checkout.session.completed
-- Webhook handler for payment_intent.payment_failed
-- Webhook handler for charge.refunded
-- Webhook signature verification using STRIPE_WEBHOOK_SECRET
-- Idempotent webhook processing (paymentStatus check)
-- Order-payment consistency maintenance
-- Server-side price calculation (never trust client)
+- Signature-verified webhook handling for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `checkout.session.async_payment_failed`.
+- Atomic idempotent payment finalization (claim order only if unpaid/pending, unique `payments.orderId`, unique `transactionId`) and amount/currency/status verification.
+- Failed sessions mark unpaid orders failed without downgrading paid/refunded orders.
+- Admin/buyer cancel flow handles unpaid cancellation and paid refund, syncs payment + listing and emits notifications.
 
-## Phase 6: MongoDB Aggregation & Gemini AI
-- Aggregation pipelines for admin analytics
-- Seller performance metrics
-- Listing status distribution
-- Order/payment flow analytics
-- Gemini AI integration: generate-description, price-recommendation, chat, analyze-condition
-- Backend-only AI (credentials never exposed to frontend)
-- Zod request validation on all AI endpoints
+## Phase 6: MongoDB Aggregation Analytics & Gemini AI
+- Admin/seller/user analytics via MongoDB aggregation pipelines.
+- Gemini-powered **Bechedaw Assistant** grounded in real approved/active listings and active categories.
+- Backend-only AI credentials, Zod-validated input/history, configurable model.
+- Honest fallback when no exact keyword matches: prompt note + `listedBy` marker (`keyword-match` | `popular-fallback`).
 
-## Phase 7: Frontend Integration & Verification
-- Full backend integration testing
-- Frontend API compatibility verified
-- Authentication and authorization flows verified
-- Database integrity review
-- Order and payment workflows tested
-- Security review completed
-- Error handling verified across all modules
-- Assignment compliance verified
-- Documentation accurate and complete
+## Phase 7 + Latest Implementation Report
 
-## Final Completion Report
+### Authentication & Security
+- `src/middleware/auth.middleware.ts` now verifies Bearer JWT via JWKS and **rehydrates the user from MongoDB on every request**, enforcing live role, seller status and ban state (401 for missing users/invalid tokens, 403 for banned accounts).
+- Rejected seller applicants are normalized to role `user` (admin accounts protected), keep auditable application state, and can re-apply.
+- Demo `admin@bechedaw.com` seeded; all seed demo accounts use `Demo@1234`.
 
-### Project: Bechedaw.com Backend
-### Completion Date: 2026-12-20
-### Total Phases: 8 (all complete)
+### Notifications Module (new)
+- Added `src/modules/notifications/` with `Notification` model, `Notification.service` helper, controller and routes mounted at `/api/notifications`.
+- Endpoints: `GET /api/notifications` (paginated items + `unreadCount`), `PATCH /api/notifications/:id/read` (own only), `PATCH /api/notifications/read-all`.
+- Indexes `{ recipientId: 1, createdAt: -1 }` and `{ recipientId: 1, isRead: 1 }` added to `setupIndexes()`.
+- Role-aware order links via `src/utils/orderLinks.ts`.
+- Hooks added in:
+  - `Listing.controller.ts`: approval/rejection notifications, wishlist price-drop alerts on price reductions (seller excluded), `promoteListing`.
+  - `User.controller.ts`: seller approval/rejection notifications, rejected role normalization, admin protection.
+  - `Order.controller.ts`: order-placed (seller), shipped/delivered/cancelled/refunded notifications.
+  - `Payment.controller.ts`: first-time paid finalization emits buyer `payment-successful` and seller `payment-received` notifications.
 
-### Technical Stack
-- **Runtime**: Node.js 26.15.1
-- **Framework**: Express.js 5.3.0
-- **Language**: TypeScript 5.6.0
-- **Database**: MongoDB Atlas + MongoDB Native Driver (v7.10.1)
-- **Authentication**: Better Auth 1.0.0 + @better-auth/mongo-adapter
-- **Payments**: Stripe 17.0.0
-- **AI**: Google Generative AI 0.21.0
-- **Validation**: Zod 4.0.0
-- **Other**: cors, helmet, morgan, compression, cookie-parser, express-rate-limit
+### Listing Promotion & AI/Marketplace Enhancements
+- `PATCH /api/listings/:id/promote` lets an approved seller feature/unfeature their own approved/active listing, capped at 3 active featured listings per seller; route + `promoteListingSchema` added.
+- Inquiries/reviews/listing details enhancements wired to current client behavior (e.g., inquiry answer flow, listing insight fields).
+- Seed additions: `seedListingDetails.ts`, `seedListingImages.ts` for detailed listings; demo admin and rejected-seller normalization in `seed.ts`.
 
-### MongoDB Collections (7 implemented)
-1. `users` - User profiles, roles, seller approval status
-2. `categories` - Category taxonomy with parent/child
-3. `listings` - Marketplace items with text search
-4. `orders` - Purchase orders with payment tracking
-5. `payments` - Stripe payment records
-6. `reviews` - Product ratings and reviews
-7. `favorites` - User favorited listings
+### Verification
+- `npx tsc --noEmit` and `npm run build` pass.
+- `npm run db:seed` completes idempotently (12 categories, 79 listings, 23 orders, 21 payments, 15 reviews, 9 favorites, 11 seller applications, 3 testimonials, 15 inquiries, demo accounts, notification indexes).
+- API smoke tests passed for health, demo logins, admin user list, rejected applicant visibility/blocking, seller promotion limits, notifications endpoints + mark read/all, order create/cancel, seller notifications, buyer promote denial.
+- Live Stripe and Gemini calls remain dependent on external credentials; Stripe redirect/verify session flow is implemented.
 
-### API Endpoints (50+ endpoints)
-- Health check, Auth (register/login/seller-app), User management
-- Category CRUD, Listing CRUD with ownership, Favorites toggle
-- Order lifecycle (create/ship/deliver), Payment records
-- Reviews creation/listings, AI description/price/chat/condition
-
-### Module Structure
-All business modules under `src/modules/`:
-- `auth` - Authentication (Better Auth + Google OAuth)
-- `users` - User management (profile, roles, seller application)
-- `categories` - Category taxonomy CRUD
-- `listings` - Marketplace listings with full CRUD
-- `orders` - Order lifecycle with Stripe integration
-- `payments` - Payment records and status management
-- `reviews` - Product reviews and feedback
-- `favorites` - User favorited listings
-
-### Build & Test Results
-- `tsc --noEmit`: ✅ Successful (all 40+ source files)
-- Mongoose-free: ✅ Confirmed (comprehensive search)
-- Modular architecture: ✅ 8 modules under src/modules/
-- API contract preservation: ✅ Verified across all phases
-- Security review: ✅ Completed
-- Database integrity: ✅ Verified
-- TypeScript strict mode: ✅ Enforced
-
-### External Configuration Required
-1. **MongoDB Atlas**: `MONGODB_URI` connection string
-2. **Better Auth**: `BETTER_AUTH_SECRET` (32+ chars), `BETTER_AUTH_URL`
-3. **Google Cloud**: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (OAuth 2.0)
-4. **Stripe**: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`
-5. **Google AI**: `GEMINI_API_KEY`
-
-### Documentation (9 files)
-- `AGENTS.md`: Agent guidelines, stack constraints, architecture, commands
-- `README.md`: Installation, configuration, running, testing, project overview
-- `docs/PROJECT_OVERVIEW.md`: Purpose, features, stack, roles, current status
-- `docs/ARCHITECTURE.md`: Modular structure, module responsibilities, request flow
-- `docs/DATABASE_SCHEMA.md`: 7 collections, document structures, fields, relationships, indexes
-- `docs/API_REFERENCE.md`: 50+ endpoints, methods, payloads, responses, auth requirements
-- `docs/AUTH_AND_SECURITY.md`: Better Auth, OAuth, roles, sessions, security, env vars
-- `docs/PAYMENTS_AND_WEBHOOKS.md`: Stripe flow, order/payment states, webhook security
-- `docs/IMPLEMENTATION_STATUS.md`: Current phase, completed work, pending tasks, blockers
-- `docs/CHANGELOG.md`: Phase-wise changes, affected files, bug fixes, decisions
-
-### Agent Handoff Guidelines
-Future AI agents can continue development using:
-1. `AGENTS.md` for stack constraints and commands
-2. `IMPLEMENTATION_STATUS.md` for current phase and progress
-3. `docs/DATABASE_SCHEMA.md` for collection structures
-4. `docs/API_REFERENCE.md` for endpoint contracts
-5. Module files under `src/modules/` for feature-specific code
-6. `src/config/` for shared infrastructure
-7. `src/middleware/` for auth and error handling
-8. `src/utils/` for utilities
-
-All files reflect actual implementation, not planned or assumed features.
-
-### Next Steps (if any work continues)
-- Set up external credentials (Stripe, Google OAuth, Gemini) for live operation
-- Configure production domain and SSL certificate
-- Set up CI/CD pipeline for automated testing and deployment
-- Implement advanced analytics dashboards
-- Add any assignment features not covered in this implementation
-
-### Verification Commands
-```bash
-# TypeScript build
-cd C:\Project\Bechedaw.com-server && tsc --noEmit
-
-# Verify no Mongoose
-Select-String -Path "C:\Project\Bechedaw.com-server\src" -Pattern "import mongoose" -Recurse
-
-# Run lint
-npm run lint
-
-# Start server (with .env configured)
-npm run start
-```
+### Documentation
+- Rewrote `README.md` and refreshed `docs/PROJECT_OVERVIEW.md`, `docs/ARCHITECTURE.md`, `docs/AUTH_AND_SECURITY.md`, `docs/PAYMENTS_AND_WEBHOOKS.md`, `docs/DATABASE_SCHEMA.md`, `docs/API_REFERENCE.md`, `docs/IMPLEMENTATION_STATUS.md`, `docs/CHANGELOG.md`.
+- Documentation accurately lists 13 application collections, 15 modules, all API groups, optional features and known external-credential limitations.

@@ -1,265 +1,132 @@
-# API Reference - Bechedaw.com Backend
+# API Reference — Bechedaw.com Backend
 
-## Base URL
-`http://localhost:5000/api`
+Base URL: `http://localhost:5000/api` (production: `https://<server>/api`)
 
-## Response Format
-All API responses follow consistent format:
+## Response Envelope
+
 ```json
-{ "success": true, "message": "Success", "data": {...} }
-```
-or
-```json
-{ "success": false, "error": "Error message", "details": {...} }
+{ "success": true, "message": "Success", "data": {}, "error": null }
 ```
 
-## Health Check
-### GET /api/health
-- **Response**: `{ "status": "ok", "timestamp": "...", "uptime": number, "environment": "development" }`
+Errors return `success: false` with `message` and optional `error`/`details`. HTTP status codes: `200/201`, `400` validation, `401` unauthenticated, `403` forbidden/banned/unapproved seller, `404`, `409` conflict, `429` rate limit, `500`.
 
-## Authentication
-All auth routes are under `/api/auth/` and handled by Better Auth.
-- Session-based authentication via cookies
-- Google OAuth redirect flows
-- Protected routes require `Authorization` header or session cookie
+Auth header: `Authorization: Bearer <jwt>` (received from `/auth/login` or `/auth/register`). Better Auth session cookies are also accepted/set.
 
-## Users
+## Health
+- `GET /api/health` → `{ success: true, status: "ok", timestamp }`
+- `GET /health` → health + uptime/environment
 
-### GET /api/users/me
-Get current user profile
-- **Auth**: Required
-- **Response**: User object (passwordHash excluded)
+## Auth (`/api/auth`)
+- `POST /login` `{ email, password }` → `{ token, user }`
+- `POST /register` `{ name, email, password, role: "user"|"seller", ... }` → `{ token, user }` (seller starts pending)
+- `POST /seller-application` (auth) → submit seller application
+- Native Better Auth routes at `/api/auth/*`: `/get-session`, `/token`, `/jwks`, Google OAuth start/callback
 
-### PATCH /api/users/me
-Update profile
-- **Auth**: Required
-- **Body**: `{ name, avatar, phone, address }` (partial)
-- **Response**: Updated user
+## Users (`/api/users`)
+- `GET /me` (auth) → current user (hydrated from DB)
+- `PATCH /me` (auth) → update profile fields (`name`, `phone`, `address`, `profileImage`/`avatar`, etc.)
+- `GET /me/seller-application` (auth) → latest application or `null`
+- `POST /me/seller-application` (auth) → `{ businessName, businessDescription, businessAddress?, businessPhone?, nidOrDocument? }` creates pending application + updates user status
+- `GET /sellers/:id` (public) → public seller profile, active listings, rating stats, reviews, response stats
+- Admin:
+  - `GET /?page=&limit=&sort=&order=&role=&status=&search=` → paginated users (no passwordHash)
+  - `GET /seller-applications?status=&page=&limit=` → applications with user lookup
+  - `PATCH /:id/approve-seller` → role seller, approved, notification
+  - `PATCH /:id/reject-seller` `{ reason? }` → role user, rejected, notification; admins protected
+  - `PATCH /:id/promote-seller` → same as approval
+  - `PATCH /:id/ban` `{ isBanned | banned? }` → ban/unban
+  - `PATCH /:id/role` `{ role }` → update role
 
-### POST /api/users/me/seller-application
-Submit seller application
-- **Auth**: Required
-- **Body**: `{ businessName, businessAddress, businessPhone, description }`
-- **Response**: User with role="seller", status="pending"
+## Categories (`/api/categories`)
+- `GET /?page=&limit=&isActive=` public list
+- `GET /:id` public detail
+- `POST /`, `PATCH /:id`, `DELETE /:id` admin only; delete blocked when listings reference the category
 
-### GET /api/users
-List all users (admin only)
-- **Auth**: Required, role: admin
-- **Query**: `page`, `limit`, `sort`, `order`, `role`, `status`
-- **Response**: Paginated list
+## Listings (`/api/listings`)
+- `GET /` public (optional auth lets admins filter statuses). Query: `search`, `category`/`categoryId` (id or slug), `condition`, `minPrice`, `maxPrice`, `location`, `featured`, `status`, `sort` (`newest`, `price_asc`, `price_desc`, `popular`), `page`, `limit`
+- `GET /featured` public featured approved/active listings
+- `GET /seller/me?status=&page=&limit=` (approved seller/admin) own listings
+- `GET /:id/insights` (auth) similar listings, more from seller, related categories, price insight, verified reviews, review eligibility, seller feedback
+- `GET /:id` (auth) listing detail with seller/category info (increments views)
+- `POST /` (approved seller/admin) create pending listing; validates images, price, category, etc.
+- `PATCH /:id` (owner/admin) update; seller edits reset status `pending`; price drop alerts wishlisted users
+- `DELETE /:id` (owner/admin) deletes or archives when orders exist
+- `PATCH /:id/promote` (owner approved seller/admin) `{ isFeatured?: boolean }` (default true) — promoter max 3 active featured listings per seller; only approved/active listings can be promoted
+- Admin: `PATCH /:id/approve`, `PATCH /:id/reject` `{ reason? }`, `PATCH /:id/feature` `{ isFeatured }` (notifications emitted)
 
-### PATCH /api/users/:id/approve-seller
-Approve seller (admin only)
-- **Auth**: Required, role: admin
-- **Param**: `id` (valid ObjectId)
-- **Response**: Updated user
+## Orders (`/api/orders`) — all auth
+- `POST /` `{ listingId, shippingAddress: { name, phone, address, city, state, postalCode, country }, notes? }` → creates or returns existing pending unpaid order; confirms seller notification
+- `GET /?type=buyer|seller&page=&limit=&status=` → role-scoped list
+- `GET /:id` → buyer/seller/admin only
+- `PATCH /:id/ship` (seller/admin, paid order) → shipped + buyer notification
+- `PATCH /:id/deliver` (buyer/seller/admin, shipped order) → delivered + relevant notifications
+- `PATCH /:id/cancel` (buyer/admin, not shipped/delivered) → cancelled (unpaid) or refunded (paid) + payment sync + listing reopen + notifications
 
-### PATCH /api/users/:id/reject-seller
-Reject seller (admin only)
-- **Auth**: Required, role: admin
-- **Param**: `id` (valid ObjectId)
-- **Response**: Updated user
+## Payments (`/api/payments`)
+- `POST /checkout-session` (auth, buyer owns order) `{ orderId }` → creates/reuses Stripe Checkout session URL
+- `POST /verify-session` (auth) `{ sessionId }` → server verifies Stripe session, validates amount/currency, finalizes idempotently
+- `GET /stripe/callback` → Stripe redirect endpoint; verifies and redirects to client with `payment=success|failed`
+- `GET /?page=&limit=&role/scope` → payment history scoped by role
+- `GET /:id` → single payment detail with ownership check
+- Webhook: `POST /api/webhooks/stripe` raw body, signature verified, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `checkout.session.async_payment_failed`
 
-### PATCH /api/users/:id/role
-Update user role (admin only)
-- **Auth**: Required, role: admin
-- **Body**: `{ role: "user" | "seller" | "admin" }`
-- **Param**: `id` (valid ObjectId)
-- **Response**: Updated user
+## Reviews (`/api/reviews`)
+- `GET /?page=&limit=&listingId=&sellerId=` (auth) list
+- `GET /me` (auth) reviewer's own reviews
+- `GET /listing/:id` (auth) reviews for listing
+- `POST /` (auth) `{ orderId, rating, comment }` — order must be buyer's, delivered, paid; one per order (unique index)
+- `DELETE /:id` admin only
 
-## Categories
+## Favorites (`/api/favorites`) — auth
+- `GET /?page=&limit=` → populated wishlist
+- `POST /toggle` `{ listingId }` → `{ favorited: true|false }`
 
-### GET /api/categories
-List categories with pagination and filtering
-- **Auth**: Optional
-- **Query**: `page`, `limit`, `sort`, `order`, `isActive`
-- **Response**: Paginated list
+## Cart (`/api/cart`) — auth
+- `GET /` → items + summary
+- `POST /` `{ listingId, quantity? }` → add/update
+- `DELETE /:listingId` → remove item
+- `DELETE /` → clear cart
 
-### GET /api/categories/:id
-Get category by ID
-- **Auth**: Optional
-- **Param**: `id` (valid ObjectId)
-- **Response**: Category object
+## Inquiries (`/api/inquiries`) — auth
+- `POST /` `{ listingId, question }` → buyer asks listing question
+- `GET /listing/:id` → buyer sees own open questions + all answered questions; seller sees all on own listing
+- `PATCH /:id/reply` `{ reply }` → seller replies on own listing
 
-### POST /api/categories
-Create category (admin only)
-- **Auth**: Required, role: admin
-- **Body**: `{ name, slug, description?, image?, parentId?, isActive, sortOrder }`
-- **Response**: Created category
+## Reports (`/api/reports`)
+- `POST /` (auth) `{ listingId, reason, details? }` → report listing
+- `GET /?status=&page=&limit=` admin list
+- `PATCH /:id` admin `{ status, adminNote? }` → resolve/dismiss/review
 
-### PATCH /api/categories/:id
-Update category (admin only)
-- **Auth**: Required, role: admin
-- **Param**: `id` (valid ObjectId)
-- **Body**: Partial category fields
-- **Response**: Updated category
+## Notifications (`/api/notifications`) — auth
+- `GET /?page=&limit=&unread=` → `{ items, unreadCount, pagination }`
+- `PATCH /:id/read` → mark own notification read
+- `PATCH /read-all` → `{ modifiedCount }`
 
-### DELETE /api/categories/:id
-Delete category (admin only)
-- **Auth**: Required, role: admin
-- **Param**: `id` (valid ObjectId)
-- **Response**: `{ message: "Category deleted successfully" }`
+## AI (`/api/ai`)
+- `POST /chat` (optional auth) `{ message, conversationHistory? }` → `{ reply, suggestedListings, categories, listedBy: "keyword-match" | "popular-fallback" }`; requires `GEMINI_API_KEY`
 
-## Listings
+## Admin Analytics (`/api/admin`)
+- `GET /analytics` admin — aggregation pipelines for platform/user/listing/order/revenue/category/top seller stats
+- `GET /seller-analytics` approved seller (or admin) — own listings/orders/revenue/trends
+- `GET /user-analytics` auth — own orders/spend/wishlist/recent activity
 
-### GET /api/listings
-List listings with advanced filtering, searching, and pagination
-- **Auth**: Optional
-- **Query**: `page`, `limit`, `sort`, `order`, `category`, `condition`, `minPrice`, `maxPrice`, `location`, `search`, `status`, `featured`
-- **Response**: Paginated list with populated category and seller
+## Testimonials (`/api/testimonials`)
+- `GET /` public approved testimonials
+- `POST /` auth `{ content, rating }`
+- `PATCH /:id` admin `{ isApproved?, isFeatured? }`
+- `DELETE /:id` admin
 
-### GET /api/listings/featured
-Get featured listings (8 most recent featured, approved/active)
-- **Auth**: Optional
-- **Response**: Array of featured listings
+## Quick Test
 
-### GET /api/listings/:id
-Get listing by ID (includes view increment)
-- **Auth**: Optional
-- **Param**: `id` (valid ObjectId)
-- **Response**: Listing with populated category and seller
+```bash
+curl http://localhost:5000/api/health
 
-### POST /api/listings
-Create listing (seller must be approved)
-- **Auth**: Required, role: seller, isSellerApproved: true
-- **Body**: `{ title, description, images, price, categoryId, condition, location }`
-- **Response**: Created listing with status="pending"
+# Login demo admin
+curl -X POST http://localhost:5000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@bechedaw.com","password":"Demo@1234"}'
 
-### PATCH /api/listings/:id
-Update listing
-- **Auth**: Required, seller who owns listing OR admin
-- **Param**: `id` (valid ObjectId)
-- **Body**: Partial listing fields; status resets to "pending" on update
-- **Ownership**: listing.sellerId === user.id OR user.role === "admin"
-- **Response**: Updated listing
-
-### DELETE /api/listings/:id
-Delete listing
-- **Auth**: Required, seller who owns listing OR admin
-- **Param**: `id` (valid ObjectId)
-- **Ownership**: listing.sellerId === user.id OR user.role === "admin"
-- **Response**: `{ message: "Listing deleted successfully" }`
-
-### GET /api/listings/seller/me
-Get current seller's listings
-- **Auth**: Required, role: seller, isSellerApproved: true
-- **Query**: `page`, `limit`, `sort`, `order`
-- **Response**: Paginated list of seller's listings
-
-## Orders
-
-### POST /api/orders
-Create order (checkout)
-- **Auth**: Required, role: buyer
-- **Body**: `{ listingId, shippingAddress: { name, phone, address, city, state, postalCode, country }, notes? }`
-- **Response**: Created order with Stripe session URL
-
-### GET /api/orders
-List orders
-- **Auth**: Required
-- **Query**: `page`, `limit`, `sort`, `order`, `type` (buyer|seller)
-- **Response**: Paginated list
-
-### GET /api/orders/:id
-Get order by ID
-- **Auth**: Required
-- **Ownership**: buyer === user OR seller === user OR user.role === "admin"
-- **Param**: `id` (valid ObjectId)
-- **Response**: Order with populated listing, buyer, seller
-
-### PATCH /api/orders/:id/ship
-Mark order as shipped (seller or admin)
-- **Auth**: Required, seller or admin
-- **Param**: `id` (valid ObjectId)
-- **Condition**: order.paymentStatus === "completed"
-- **Response**: Updated order
-
-### PATCH /api/orders/:id/deliver
-Mark order as delivered (buyer or admin)
-- **Auth**: Required, buyer or admin
-- **Param**: `id` (valid ObjectId)
-- **Condition**: order.status === "shipped"
-- **Response**: Updated order
-
-## Payments
-
-### POST /api/payments
-Create payment record
-- **Auth**: Required (internal use)
-- **Body**: `{ orderId, paymentIntentId, amount, currency? }`
-- **Response**: Created payment
-
-### GET /api/payments/:id
-Get payment by ID
-- **Auth**: Required (internal use)
-- **Param**: `id` (valid ObjectId)
-- **Response**: Payment object
-
-### PATCH /api/payments/:id/status
-Update payment status
-- **Auth**: Required (internal use)
-- **Param**: `id` (valid ObjectId)
-- **Body**: `{ status: "pending" | "completed" | "failed" | "refunded" }`
-- **Response**: Updated payment
-
-## Reviews
-
-### POST /api/reviews
-Create review for listing
-- **Auth**: Required
-- **Body**: `{ listingId, rating: 1-5, content: min 10 chars }`
-- **Condition**: User hasn't already reviewed this listing
-- **Response**: Created review
-
-### GET /api/reviews
-Get all reviews with pagination
-- **Auth**: Optional
-- **Query**: `page`, `limit`, `sort`, `order`
-- **Response**: Paginated reviews with populated user
-
-### GET /api/listings/:id/reviews
-Get reviews for specific listing
-- **Auth**: Optional
-- **Param**: `id` (valid ObjectId)
-- **Query**: `page`, `limit`, `sort`, `order`
-- **Response**: Paginated reviews with populated user
-
-## Favorites
-
-### POST /api/favorites/toggle
-Toggle favorite status
-- **Auth**: Required
-- **Body**: `{ listingId }`
-- **Response**: `{ favorited: true/false, message }`
-
-### GET /api/favorites
-Get user's favorite listings
-- **Auth**: Required
-- **Query**: `page`, `limit`, `sort`, `order`
-- **Response**: Paginated favorite listings with full listing details
-
-## AI
-
-### POST /api/ai/generate-description
-Generate AI product description
-- **Auth**: Required
-- **Body**: `{ title, category, condition, keyFeatures?, price? }`
-- **Response**: `{ description }`
-
-### POST /api/ai/price-recommendation
-Get AI price recommendation
-- **Auth**: Required
-- **Body**: `{ title, category, condition, brand?, age?, originalPrice? }`
-- **Response**: Price recommendation object
-
-### POST /api/ai/chat
-AI chat assistant
-- **Auth**: Required
-- **Body**: `{ message, context: "buyer"|"seller"|"general", conversationHistory? }`
-- **Response**: `{ response }`
-
-### POST /api/ai/analyze-condition
-Analyze listing images condition
-- **Auth**: Required
-- **Body**: `{ images: [url], category }`
-- **Response**: `{ analysis: JSON }`
+# Notifications (use token from login response)
+curl http://localhost:5000/api/notifications \
+  -H "Authorization: Bearer <token>"
+```
