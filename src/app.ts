@@ -6,7 +6,7 @@ import compression from "compression";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import { toNodeHandler } from "better-auth/node";
-import { connectDB, disconnectDB, validateEnv } from "./config";
+import { connectDB, disconnectDB, validateEnv } from "./config/index.js";
 import { env } from "./config/env";
 import { getAuthForRoute } from "./config/auth";
 import rootRouter from "./routes";
